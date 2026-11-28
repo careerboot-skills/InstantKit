@@ -1,0 +1,15 @@
+{
+  "name": "fresh-peel-bina-chilka-garlic",
+  "version": "1.0.0",
+  "description": "Premium Ready-to-Cook Peeled Garlic Store",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "mongoose": "^8.0.0",
+    "xlsx": "^0.18.5"
+  }
+}
