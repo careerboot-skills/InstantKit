@@ -1,15 +1,13 @@
 {
-  "name": "fresh-peel-bina-chilka-garlic",
+  "name": "cafe-daily-ledger",
   "version": "1.0.0",
-  "description": "Premium Ready-to-Cook Peeled Garlic Store",
+  "description": "Mobile-first POS and Daily Sales Ledger",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^4.18.2",
-    "mongoose": "^8.0.0",
-    "xlsx": "^0.18.5"
+    "express": "^4.19.2",
+    "mongoose": "^8.5.1"
   }
 }
