@@ -7,12 +7,14 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/cafe_l
 
 app.use(express.json());
 
-// MongoDB Connection
 mongoose.connect(MONGODB_URI)
-  .then(() => console.log('Connected to MongoDB'))
-  .catch(err => console.error('MongoDB connection error:', err));
+  .then(function() {
+    console.log('Connected to MongoDB');
+  })
+  .catch(function(err) {
+    console.error('MongoDB connection error:', err);
+  });
 
-// Ledger Schema
 const ledgerEntrySchema = new mongoose.Schema({
   items: [
     {
@@ -30,69 +32,65 @@ const ledgerEntrySchema = new mongoose.Schema({
 
 const LedgerEntry = mongoose.model('LedgerEntry', ledgerEntrySchema);
 
-function getISTDateString(date = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(date);
+function getISTDateString(date) {
+  var d = date || new Date();
+  var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
+  return istTime.toISOString().slice(0, 10);
 }
 
-// Save Cart to Ledger
-app.post('/api/ledger', async (req, res) => {
+app.post('/api/ledger', async function(req, res) {
   try {
-    const { items } = req.body;
-    if (!items || !Array.isArray(items) || items.length === 0) {
+    var items = req.body && req.body.items;
+    if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Cart is empty' });
     }
 
-    let totalAmount = 0;
-    let totalQty = 0;
-    const formattedItems = items.map(item => {
-      const subtotal = Number(item.price) * Number(item.qty);
+    var totalAmount = 0;
+    var totalQty = 0;
+    var formattedItems = items.map(function(item) {
+      var price = Number(item.price);
+      var qty = Number(item.qty);
+      var subtotal = price * qty;
       totalAmount += subtotal;
-      totalQty += Number(item.qty);
+      totalQty += qty;
       return {
         name: String(item.name),
-        price: Number(item.price),
-        qty: Number(item.qty),
-        subtotal
+        price: price,
+        qty: qty,
+        subtotal: subtotal
       };
     });
 
-    const entry = new LedgerEntry({
+    var entry = new LedgerEntry({
       items: formattedItems,
-      totalAmount,
-      totalQty,
+      totalAmount: totalAmount,
+      totalQty: totalQty,
       dateStr: getISTDateString()
     });
 
     await entry.save();
-    res.status(201).json({ success: true, entry });
+    res.status(201).json({ success: true, entry: entry });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to save ledger entry' });
   }
 });
 
-// Get Ledger Entries
-app.get('/api/ledger', async (req, res) => {
+app.get('/api/ledger', async function(req, res) {
   try {
-    const filter = {};
+    var filter = {};
     if (req.query.date) {
-      filter.dateStr = req.query.date;
+      filter.dateStr = String(req.query.date);
     }
-    const entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(500);
-    res.json({ entries });
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(500);
+    res.json({ entries: entries });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch ledger' });
   }
 });
 
-// Delete Entry
-app.delete('/api/ledger/:id', async (req, res) => {
+app.delete('/api/ledger/:id', async function(req, res) {
   try {
     await LedgerEntry.findByIdAndDelete(req.params.id);
     res.json({ success: true });
@@ -101,8 +99,267 @@ app.delete('/api/ledger/:id', async (req, res) => {
   }
 });
 
-// Serve Frontend
-app.get('/', (req, res) => {
+app.get('/app.js', function(req, res) {
+  res.type('application/javascript');
+  res.send(`
+var MENU_ITEMS = [
+  { id: 'chai-12', name: 'Chai', price: 12 },
+  { id: 'chai-5', name: 'Chai', price: 5 },
+  { id: 'chai-15', name: 'Chai', price: 15 },
+  { id: 'chai-18', name: 'Chai', price: 18 },
+  { id: 'momo-30', name: 'Momo', price: 30 },
+  { id: 'momo-45', name: 'Momo', price: 45 },
+  { id: 'momo-40', name: 'Momo', price: 40 },
+  { id: 'momo-50', name: 'Momo', price: 50 },
+  { id: 'cookie-5', name: 'Cookie', price: 5 },
+  { id: 'bun-30', name: 'Bun', price: 30 }
+];
+
+var cart = {};
+
+function getTodayIST() {
+  var now = new Date();
+  var ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
+  return ist.toISOString().slice(0, 10);
+}
+
+function renderMenu() {
+  var menuGrid = document.getElementById('menu-grid');
+  if (!menuGrid) return;
+  menuGrid.innerHTML = '';
+
+  MENU_ITEMS.forEach(function(item) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'item-btn';
+    btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
+    btn.addEventListener('click', function() {
+      addToCart(item);
+    });
+    menuGrid.appendChild(btn);
+  });
+}
+
+function addToCart(item) {
+  if (cart[item.id]) {
+    cart[item.id].qty += 1;
+  } else {
+    cart[item.id] = {
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      qty: 1
+    };
+  }
+  renderCart();
+}
+
+function updateQty(id, delta) {
+  if (!cart[id]) return;
+  cart[id].qty += delta;
+  if (cart[id].qty <= 0) {
+    delete cart[id];
+  }
+  renderCart();
+}
+
+function clearCart() {
+  cart = {};
+  renderCart();
+}
+
+function renderCart() {
+  var container = document.getElementById('cart-items');
+  var saveBtn = document.getElementById('save-btn');
+  var keys = Object.keys(cart);
+
+  if (keys.length === 0) {
+    container.innerHTML = '<div class="cart-empty">Tap any item to add</div>';
+    document.getElementById('cart-qty').textContent = '0';
+    document.getElementById('cart-total').textContent = '0';
+    saveBtn.disabled = true;
+    return;
+  }
+
+  var totalQty = 0;
+  var totalAmount = 0;
+  var html = '';
+
+  keys.forEach(function(k) {
+    var item = cart[k];
+    var sub = item.price * item.qty;
+    totalQty += item.qty;
+    totalAmount += sub;
+
+    html += '<div class="cart-row">' +
+      '<div class="cart-row-info">' +
+        '<span class="cart-row-title">' + item.name + ' ₹' + item.price + '</span>' +
+        '<span class="cart-row-sub">Subtotal: ₹' + sub + '</span>' +
+      '</div>' +
+      '<div class="qty-controls">' +
+        '<button type="button" class="qty-btn" data-action="dec" data-id="' + item.id + '">-</button>' +
+        '<span class="qty-val">' + item.qty + '</span>' +
+        '<button type="button" class="qty-btn" data-action="inc" data-id="' + item.id + '">+</button>' +
+      '</div>' +
+    '</div>';
+  });
+
+  container.innerHTML = html;
+  document.getElementById('cart-qty').textContent = String(totalQty);
+  document.getElementById('cart-total').textContent = String(totalAmount);
+  saveBtn.disabled = false;
+}
+
+function saveToLedger() {
+  var keys = Object.keys(cart);
+  if (keys.length === 0) return;
+
+  var items = keys.map(function(k) { return cart[k]; });
+  var saveBtn = document.getElementById('save-btn');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Saving...';
+
+  fetch('/api/ledger', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: items })
+  })
+  .then(function(res) {
+    if (!res.ok) throw new Error('Save failed');
+    return res.json();
+  })
+  .then(function() {
+    clearCart();
+    showToast('Saved to Ledger!');
+  })
+  .catch(function() {
+    alert('Error saving to ledger. Please check connection.');
+  })
+  .finally(function() {
+    saveBtn.textContent = 'Save to Ledger';
+    saveBtn.disabled = Object.keys(cart).length === 0;
+  });
+}
+
+function switchTab(tab) {
+  var posBtn = document.getElementById('tab-pos');
+  var ledgerBtn = document.getElementById('tab-ledger');
+  var posView = document.getElementById('pos-view');
+  var ledgerView = document.getElementById('ledger-view');
+
+  if (tab === 'pos') {
+    posBtn.classList.add('active');
+    ledgerBtn.classList.remove('active');
+    posView.classList.add('active');
+    ledgerView.classList.remove('active');
+  } else {
+    ledgerBtn.classList.add('active');
+    posBtn.classList.remove('active');
+    ledgerView.classList.add('active');
+    posView.classList.remove('active');
+    loadLedger();
+  }
+}
+
+function resetDateFilter() {
+  document.getElementById('filter-date').value = '';
+  loadLedger();
+}
+
+function loadLedger() {
+  var dateVal = document.getElementById('filter-date').value;
+  var url = dateVal ? '/api/ledger?date=' + encodeURIComponent(dateVal) : '/api/ledger';
+
+  fetch(url)
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+      var entries = data.entries || [];
+      var totalRevenue = 0;
+      var totalQty = 0;
+      var tbody = document.getElementById('ledger-body');
+
+      if (entries.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this date.</td></tr>';
+      } else {
+        tbody.innerHTML = entries.map(function(entry) {
+          totalRevenue += entry.totalAmount;
+          totalQty += entry.totalQty;
+
+          var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true
+          });
+
+          var pills = entry.items.map(function(i) {
+            return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + ' = ₹' + i.subtotal + '</span>';
+          }).join('');
+
+          return '<tr>' +
+            '<td style="white-space:nowrap;">' + timeStr + '</td>' +
+            '<td><div class="item-pills">' + pills + '</div></td>' +
+            '<td><strong>' + entry.totalQty + '</strong></td>' +
+            '<td style="color:#f59e0b;font-weight:700;">₹' + entry.totalAmount + '</td>' +
+            '<td><button type="button" class="del-btn" data-id="' + entry._id + '">Delete</button></td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      document.getElementById('stat-entries').textContent = String(entries.length);
+      document.getElementById('stat-qty').textContent = String(totalQty);
+      document.getElementById('stat-revenue').textContent = String(totalRevenue);
+    })
+    .catch(function(err) {
+      console.error(err);
+    });
+}
+
+function showToast(msg) {
+  var toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(function() {
+    toast.classList.remove('show');
+  }, 2000);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  document.getElementById('filter-date').value = getTodayIST();
+  renderMenu();
+  renderCart();
+
+  document.getElementById('tab-pos').addEventListener('click', function() { switchTab('pos'); });
+  document.getElementById('tab-ledger').addEventListener('click', function() { switchTab('ledger'); });
+  document.getElementById('clear-btn').addEventListener('click', clearCart);
+  document.getElementById('save-btn').addEventListener('click', saveToLedger);
+  document.getElementById('filter-date').addEventListener('change', loadLedger);
+  document.getElementById('reset-date-btn').addEventListener('click', resetDateFilter);
+
+  document.getElementById('cart-items').addEventListener('click', function(e) {
+    var btn = e.target.closest('.qty-btn');
+    if (!btn) return;
+    var id = btn.getAttribute('data-id');
+    var delta = btn.getAttribute('data-action') === 'inc' ? 1 : -1;
+    updateQty(id, delta);
+  });
+
+  document.getElementById('ledger-body').addEventListener('click', function(e) {
+    var btn = e.target.closest('.del-btn');
+    if (!btn) return;
+    var id = btn.getAttribute('data-id');
+    if (!confirm('Delete this ledger entry?')) return;
+    fetch('/api/ledger/' + id, { method: 'DELETE' }).then(function() {
+      loadLedger();
+    });
+  });
+});
+  `);
+});
+
+app.get('/', function(req, res) {
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -215,6 +472,7 @@ app.get('/', (req, res) => {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
       gap: 12px;
+      margin-bottom: 16px;
     }
 
     .item-btn {
@@ -510,8 +768,8 @@ app.get('/', (req, res) => {
   <header>
     <div class="brand">Daily Sales Ledger</div>
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('pos')">POS</button>
-      <button class="tab-btn" onclick="switchTab('ledger')">Ledger</button>
+      <button type="button" id="tab-pos" class="tab-btn active">POS</button>
+      <button type="button" id="tab-ledger" class="tab-btn">Ledger</button>
     </div>
   </header>
 
@@ -523,7 +781,7 @@ app.get('/', (req, res) => {
         <div class="cart-panel">
           <div class="cart-header">
             <h2>Current Cart</h2>
-            <button class="clear-btn" onclick="clearCart()">Clear</button>
+            <button type="button" id="clear-btn" class="clear-btn">Clear</button>
           </div>
           <div class="cart-items" id="cart-items">
             <div class="cart-empty">Tap any item to add</div>
@@ -532,7 +790,7 @@ app.get('/', (req, res) => {
             <span>Total (<span id="cart-qty">0</span>)</span>
             <span>₹<span id="cart-total">0</span></span>
           </div>
-          <button class="save-btn" id="save-btn" onclick="saveToLedger()" disabled>Save to Ledger</button>
+          <button type="button" class="save-btn" id="save-btn" disabled>Save to Ledger</button>
         </div>
       </div>
     </section>
@@ -541,8 +799,8 @@ app.get('/', (req, res) => {
       <div class="ledger-controls">
         <div class="date-filter">
           <label for="filter-date" style="font-size:0.9rem;color:var(--text-muted);">Date:</label>
-          <input type="date" id="filter-date" onchange="loadLedger()" />
-          <button class="tab-btn" style="background:var(--surface-light);color:var(--text);" onclick="resetDateFilter()">All</button>
+          <input type="date" id="filter-date" />
+          <button type="button" id="reset-date-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All</button>
         </div>
         <div class="ledger-stats">
           <div class="stat-box">
@@ -572,7 +830,7 @@ app.get('/', (req, res) => {
             </tr>
           </thead>
           <tbody id="ledger-body">
-            <tr><td colspan="5" style="text-align:center;color:var(--text-muted);">Loading...</td></tr>
+            <tr><td colspan="5" style="text-align:center;color:#94a3b8;">Loading...</td></tr>
           </tbody>
         </table>
       </div>
@@ -581,215 +839,7 @@ app.get('/', (req, res) => {
 
   <div class="toast" id="toast">Saved to Ledger!</div>
 
-  <script>
-    var MENU_ITEMS = [
-      { id: 'chai-12', name: 'Chai', price: 12 },
-      { id: 'chai-5', name: 'Chai', price: 5 },
-      { id: 'chai-15', name: 'Chai', price: 15 },
-      { id: 'chai-18', name: 'Chai', price: 18 },
-      { id: 'momo-30', name: 'Momo', price: 30 },
-      { id: 'momo-45', name: 'Momo', price: 45 },
-      { id: 'momo-40', name: 'Momo', price: 40 },
-      { id: 'momo-50', name: 'Momo', price: 50 },
-      { id: 'cookie-5', name: 'Cookie', price: 5 },
-      { id: 'bun-30', name: 'Bun', price: 30 }
-    ];
-
-    var cart = {};
-
-    var menuGrid = document.getElementById('menu-grid');
-    MENU_ITEMS.forEach(function(item) {
-      var btn = document.createElement('button');
-      btn.className = 'item-btn';
-      btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
-      btn.onclick = function() { addToCart(item); };
-      menuGrid.appendChild(btn);
-    });
-
-    function addToCart(item) {
-      if (cart[item.id]) {
-        cart[item.id].qty += 1;
-      } else {
-        cart[item.id] = { id: item.id, name: item.name, price: item.price, qty: 1 };
-      }
-      renderCart();
-    }
-
-    function updateQty(id, delta) {
-      if (!cart[id]) return;
-      cart[id].qty += delta;
-      if (cart[id].qty <= 0) {
-        delete cart[id];
-      }
-      renderCart();
-    }
-
-    function clearCart() {
-      cart = {};
-      renderCart();
-    }
-
-    function renderCart() {
-      var container = document.getElementById('cart-items');
-      var entries = Object.keys(cart).map(function(k) { return cart[k]; });
-      var saveBtn = document.getElementById('save-btn');
-
-      if (entries.length === 0) {
-        container.innerHTML = '<div class="cart-empty">Tap any item to add</div>';
-        document.getElementById('cart-qty').textContent = '0';
-        document.getElementById('cart-total').textContent = '0';
-        saveBtn.disabled = true;
-        return;
-      }
-
-      var totalQty = 0;
-      var totalAmount = 0;
-
-      container.innerHTML = entries.map(function(item) {
-        var sub = item.price * item.qty;
-        totalQty += item.qty;
-        totalAmount += sub;
-        return (
-          '<div class="cart-row">' +
-            '<div class="cart-row-info">' +
-              '<span class="cart-row-title">' + item.name + ' ₹' + item.price + '</span>' +
-              '<span class="cart-row-sub">Subtotal: ₹' + sub + '</span>' +
-            '</div>' +
-            '<div class="qty-controls">' +
-              '<button class="qty-btn" onclick="updateQty(\'' + item.id + '\', -1)">-</button>' +
-              '<span class="qty-val">' + item.qty + '</span>' +
-              '<button class="qty-btn" onclick="updateQty(\'' + item.id + '\', 1)">+</button>' +
-            '</div>' +
-          '</div>'
-        );
-      }).join('');
-
-      document.getElementById('cart-qty').textContent = totalQty;
-      document.getElementById('cart-total').textContent = totalAmount;
-      saveBtn.disabled = false;
-    }
-
-    function saveToLedger() {
-      var items = Object.keys(cart).map(function(k) { return cart[k]; });
-      if (items.length === 0) return;
-
-      var saveBtn = document.getElementById('save-btn');
-      saveBtn.disabled = true;
-      saveBtn.textContent = 'Saving...';
-
-      fetch('/api/ledger', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: items })
-      })
-      .then(function(res) {
-        if (!res.ok) throw new Error('Save failed');
-        return res.json();
-      })
-      .then(function() {
-        clearCart();
-        showToast('Saved to Ledger!');
-      })
-      .catch(function() {
-        alert('Error saving to ledger. Please check connection.');
-      })
-      .finally(function() {
-        saveBtn.textContent = 'Save to Ledger';
-        saveBtn.disabled = Object.keys(cart).length === 0;
-      });
-    }
-
-    function switchTab(tab) {
-      var tabBtns = document.querySelectorAll('.tab-btn');
-      tabBtns[0].classList.remove('active');
-      tabBtns[1].classList.remove('active');
-      document.getElementById('pos-view').classList.remove('active');
-      document.getElementById('ledger-view').classList.remove('active');
-
-      if (tab === 'pos') {
-        tabBtns[0].classList.add('active');
-        document.getElementById('pos-view').classList.add('active');
-      } else {
-        tabBtns[1].classList.add('active');
-        document.getElementById('ledger-view').classList.add('active');
-        loadLedger();
-      }
-    }
-
-    var todayIST = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    document.getElementById('filter-date').value = todayIST;
-
-    function resetDateFilter() {
-      document.getElementById('filter-date').value = '';
-      loadLedger();
-    }
-
-    function loadLedger() {
-      var dateVal = document.getElementById('filter-date').value;
-      var url = dateVal ? '/api/ledger?date=' + encodeURIComponent(dateVal) : '/api/ledger';
-
-      fetch(url)
-        .then(function(res) { return res.json(); })
-        .then(function(data) {
-          var entries = data.entries || [];
-          var totalRevenue = 0;
-          var totalQty = 0;
-          var tbody = document.getElementById('ledger-body');
-
-          if (entries.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">No entries found for this date.</td></tr>';
-          } else {
-            tbody.innerHTML = entries.map(function(entry) {
-              totalRevenue += entry.totalAmount;
-              totalQty += entry.totalQty;
-
-              var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
-                timeZone: 'Asia/Kolkata',
-                day: '2-digit',
-                month: 'short',
-                hour: '2-digit',
-                minute: '2-digit',
-                hour12: true
-              });
-
-              var pills = entry.items.map(function(i) {
-                return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + ' = ₹' + i.subtotal + '</span>';
-              }).join('');
-
-              return (
-                '<tr>' +
-                  '<td style="white-space:nowrap;">' + timeStr + '</td>' +
-                  '<td><div class="item-pills">' + pills + '</div></td>' +
-                  '<td><strong>' + entry.totalQty + '</strong></td>' +
-                  '<td style="color:var(--accent);font-weight:700;">₹' + entry.totalAmount + '</td>' +
-                  '<td><button class="del-btn" onclick="deleteEntry(\'' + entry._id + '\')">Delete</button></td>' +
-                '</tr>'
-              );
-            }).join('');
-          }
-
-          document.getElementById('stat-entries').textContent = entries.length;
-          document.getElementById('stat-qty').textContent = totalQty;
-          document.getElementById('stat-revenue').textContent = totalRevenue;
-        })
-        .catch(function(err) {
-          console.error(err);
-        });
-    }
-
-    function deleteEntry(id) {
-      if (!confirm('Delete this ledger entry?')) return;
-      fetch('/api/ledger/' + id, { method: 'DELETE' })
-        .then(function() { loadLedger(); });
-    }
-
-    function showToast(msg) {
-      var toast = document.getElementById('toast');
-      toast.textContent = msg;
-      toast.classList.add('show');
-      setTimeout(function() { toast.classList.remove('show'); }, 2000);
-    }
-  </script>
+  <script src="/app.js"></script>
 </body>
 </html>`);
 });
