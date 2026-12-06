@@ -24,13 +24,12 @@ const ledgerEntrySchema = new mongoose.Schema({
   ],
   totalAmount: { type: Number, required: true },
   totalQty: { type: Number, required: true },
-  dateStr: { type: String, required: true }, // YYYY-MM-DD in IST
+  dateStr: { type: String, required: true },
   createdAt: { type: Date, default: Date.now }
 });
 
 const LedgerEntry = mongoose.model('LedgerEntry', ledgerEntrySchema);
 
-// Helper: Get current date in IST (YYYY-MM-DD)
 function getISTDateString(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -40,7 +39,7 @@ function getISTDateString(date = new Date()) {
   }).format(date);
 }
 
-// API: Save Cart to Ledger
+// Save Cart to Ledger
 app.post('/api/ledger', async (req, res) => {
   try {
     const { items } = req.body;
@@ -51,13 +50,13 @@ app.post('/api/ledger', async (req, res) => {
     let totalAmount = 0;
     let totalQty = 0;
     const formattedItems = items.map(item => {
-      const subtotal = item.price * item.qty;
+      const subtotal = Number(item.price) * Number(item.qty);
       totalAmount += subtotal;
-      totalQty += item.qty;
+      totalQty += Number(item.qty);
       return {
-        name: item.name,
-        price: item.price,
-        qty: item.qty,
+        name: String(item.name),
+        price: Number(item.price),
+        qty: Number(item.qty),
         subtotal
       };
     });
@@ -77,7 +76,7 @@ app.post('/api/ledger', async (req, res) => {
   }
 });
 
-// API: Get Ledger Entries (optional ?date=YYYY-MM-DD)
+// Get Ledger Entries
 app.get('/api/ledger', async (req, res) => {
   try {
     const filter = {};
@@ -92,7 +91,7 @@ app.get('/api/ledger', async (req, res) => {
   }
 });
 
-// API: Delete an entry (for staff/admin corrections)
+// Delete Entry
 app.delete('/api/ledger/:id', async (req, res) => {
   try {
     await LedgerEntry.findByIdAndDelete(req.params.id);
@@ -119,7 +118,6 @@ app.get('/', (req, res) => {
       --text: #f8fafc;
       --text-muted: #94a3b8;
       --accent: #f59e0b;
-      --accent-hover: #d97706;
       --success: #10b981;
       --danger: #ef4444;
     }
@@ -140,9 +138,8 @@ app.get('/', (req, res) => {
       flex-direction: column;
     }
 
-    /* Top Navigation */
     header {
-      background: rgba(30, 41, 59, 0.9);
+      background: rgba(30, 41, 59, 0.92);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       padding: 12px 16px;
@@ -155,15 +152,14 @@ app.get('/', (req, res) => {
     }
 
     .brand {
-      font-size: 1.15rem;
+      font-size: 1.1rem;
       font-weight: 700;
       color: var(--accent);
-      letter-spacing: 0.3px;
     }
 
     .tabs {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       background: var(--bg);
       padding: 4px;
       border-radius: 10px;
@@ -174,12 +170,11 @@ app.get('/', (req, res) => {
       background: transparent;
       color: var(--text-muted);
       border: none;
-      padding: 8px 16px;
+      padding: 8px 14px;
       border-radius: 7px;
       font-weight: 600;
       font-size: 0.9rem;
       cursor: pointer;
-      transition: all 0.2s;
     }
 
     .tab-btn.active {
@@ -187,7 +182,6 @@ app.get('/', (req, res) => {
       color: #000;
     }
 
-    /* Main Layout */
     main {
       flex: 1;
       padding: 16px;
@@ -204,7 +198,6 @@ app.get('/', (req, res) => {
       display: block;
     }
 
-    /* POS Grid Layout */
     .pos-layout {
       display: grid;
       grid-template-columns: 1fr 360px;
@@ -220,7 +213,7 @@ app.get('/', (req, res) => {
 
     .menu-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
       gap: 12px;
     }
 
@@ -236,17 +229,12 @@ app.get('/', (req, res) => {
       align-items: center;
       justify-content: center;
       gap: 6px;
-      transition: transform 0.1s, border-color 0.2s, background 0.2s;
       user-select: none;
     }
 
     .item-btn:active {
       transform: scale(0.96);
       background: var(--surface-light);
-    }
-
-    .item-btn:hover {
-      border-color: var(--accent);
     }
 
     .item-name {
@@ -260,7 +248,6 @@ app.get('/', (req, res) => {
       color: var(--accent);
     }
 
-    /* Cart Panel */
     .cart-panel {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -380,7 +367,6 @@ app.get('/', (req, res) => {
       font-size: 1rem;
       font-weight: 700;
       cursor: pointer;
-      transition: opacity 0.2s;
     }
 
     .save-btn:disabled {
@@ -388,7 +374,6 @@ app.get('/', (req, res) => {
       cursor: not-allowed;
     }
 
-    /* Ledger View */
     .ledger-controls {
       display: flex;
       flex-wrap: wrap;
@@ -406,6 +391,7 @@ app.get('/', (req, res) => {
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
 
     input[type="date"] {
@@ -419,7 +405,7 @@ app.get('/', (req, res) => {
 
     .ledger-stats {
       display: flex;
-      gap: 16px;
+      gap: 12px;
       flex-wrap: wrap;
     }
 
@@ -442,7 +428,6 @@ app.get('/', (req, res) => {
       color: var(--accent);
     }
 
-    /* Realistic Ledger Table */
     .ledger-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -453,7 +438,7 @@ app.get('/', (req, res) => {
     table {
       width: 100%;
       border-collapse: collapse;
-      min-width: 600px;
+      min-width: 580px;
     }
 
     th, td {
@@ -469,7 +454,6 @@ app.get('/', (req, res) => {
       font-weight: 600;
       text-transform: uppercase;
       font-size: 0.75rem;
-      letter-spacing: 0.5px;
     }
 
     tr:last-child td {
@@ -499,7 +483,6 @@ app.get('/', (req, res) => {
       padding: 4px 8px;
     }
 
-    /* Toast */
     .toast {
       position: fixed;
       bottom: 20px;
@@ -533,7 +516,6 @@ app.get('/', (req, res) => {
   </header>
 
   <main>
-    <!-- POS VIEW -->
     <section id="pos-view" class="view active">
       <div class="pos-layout">
         <div class="menu-grid" id="menu-grid"></div>
@@ -555,7 +537,6 @@ app.get('/', (req, res) => {
       </div>
     </section>
 
-    <!-- LEDGER VIEW -->
     <section id="ledger-view" class="view">
       <div class="ledger-controls">
         <div class="date-filter">
@@ -565,7 +546,7 @@ app.get('/', (req, res) => {
         </div>
         <div class="ledger-stats">
           <div class="stat-box">
-            <div class="stat-label">Total Entries</div>
+            <div class="stat-label">Entries</div>
             <div class="stat-value" id="stat-entries">0</div>
           </div>
           <div class="stat-box">
@@ -573,7 +554,7 @@ app.get('/', (req, res) => {
             <div class="stat-value" id="stat-qty">0</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Total Revenue</div>
+            <div class="stat-label">Revenue</div>
             <div class="stat-value">₹<span id="stat-revenue">0</span></div>
           </div>
         </div>
@@ -584,8 +565,8 @@ app.get('/', (req, res) => {
           <thead>
             <tr>
               <th>Date & Time</th>
-              <th>Sold Items (Qty × Price)</th>
-              <th>Total Qty</th>
+              <th>Sold Items</th>
+              <th>Qty</th>
               <th>Amount</th>
               <th>Action</th>
             </tr>
@@ -601,28 +582,27 @@ app.get('/', (req, res) => {
   <div class="toast" id="toast">Saved to Ledger!</div>
 
   <script>
-    const MENU_ITEMS = [
-      { id: 'chai-5', name: 'Chai', price: 5 },
+    var MENU_ITEMS = [
       { id: 'chai-12', name: 'Chai', price: 12 },
+      { id: 'chai-5', name: 'Chai', price: 5 },
       { id: 'chai-15', name: 'Chai', price: 15 },
       { id: 'chai-18', name: 'Chai', price: 18 },
       { id: 'momo-30', name: 'Momo', price: 30 },
-      { id: 'momo-40', name: 'Momo', price: 40 },
       { id: 'momo-45', name: 'Momo', price: 45 },
+      { id: 'momo-40', name: 'Momo', price: 40 },
       { id: 'momo-50', name: 'Momo', price: 50 },
       { id: 'cookie-5', name: 'Cookie', price: 5 },
       { id: 'bun-30', name: 'Bun', price: 30 }
     ];
 
-    let cart = {};
+    var cart = {};
 
-    // Render Menu Buttons
-    const menuGrid = document.getElementById('menu-grid');
-    MENU_ITEMS.forEach(item => {
-      const btn = document.createElement('button');
+    var menuGrid = document.getElementById('menu-grid');
+    MENU_ITEMS.forEach(function(item) {
+      var btn = document.createElement('button');
       btn.className = 'item-btn';
-      btn.innerHTML = \`<span class="item-name">\${item.name}</span><span class="item-price">₹\${item.price}</span>\`;
-      btn.onclick = () => addToCart(item);
+      btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
+      btn.onclick = function() { addToCart(item); };
       menuGrid.appendChild(btn);
     });
 
@@ -630,7 +610,7 @@ app.get('/', (req, res) => {
       if (cart[item.id]) {
         cart[item.id].qty += 1;
       } else {
-        cart[item.id] = { ...item, qty: 1 };
+        cart[item.id] = { id: item.id, name: item.name, price: item.price, qty: 1 };
       }
       renderCart();
     }
@@ -650,9 +630,9 @@ app.get('/', (req, res) => {
     }
 
     function renderCart() {
-      const container = document.getElementById('cart-items');
-      const entries = Object.values(cart);
-      const saveBtn = document.getElementById('save-btn');
+      var container = document.getElementById('cart-items');
+      var entries = Object.keys(cart).map(function(k) { return cart[k]; });
+      var saveBtn = document.getElementById('save-btn');
 
       if (entries.length === 0) {
         container.innerHTML = '<div class="cart-empty">Tap any item to add</div>';
@@ -662,26 +642,26 @@ app.get('/', (req, res) => {
         return;
       }
 
-      let totalQty = 0;
-      let totalAmount = 0;
+      var totalQty = 0;
+      var totalAmount = 0;
 
-      container.innerHTML = entries.map(item => {
-        const sub = item.price * item.qty;
+      container.innerHTML = entries.map(function(item) {
+        var sub = item.price * item.qty;
         totalQty += item.qty;
         totalAmount += sub;
-        return \`
-          <div class="cart-row">
-            <div class="cart-row-info">
-              <span class="cart-row-title">\${item.name} ₹\${item.price}</span>
-              <span class="cart-row-sub">Subtotal: ₹\${sub}</span>
-            </div>
-            <div class="qty-controls">
-              <button class="qty-btn" onclick="updateQty('\${item.id}', -1)">-</button>
-              <span class="qty-val">\${item.qty}</span>
-              <button class="qty-btn" onclick="updateQty('\${item.id}', 1)">+</button>
-            </div>
-          </div>
-        \`;
+        return (
+          '<div class="cart-row">' +
+            '<div class="cart-row-info">' +
+              '<span class="cart-row-title">' + item.name + ' ₹' + item.price + '</span>' +
+              '<span class="cart-row-sub">Subtotal: ₹' + sub + '</span>' +
+            '</div>' +
+            '<div class="qty-controls">' +
+              '<button class="qty-btn" onclick="updateQty(\'' + item.id + '\', -1)">-</button>' +
+              '<span class="qty-val">' + item.qty + '</span>' +
+              '<button class="qty-btn" onclick="updateQty(\'' + item.id + '\', 1)">+</button>' +
+            '</div>' +
+          '</div>'
+        );
       }).join('');
 
       document.getElementById('cart-qty').textContent = totalQty;
@@ -689,48 +669,54 @@ app.get('/', (req, res) => {
       saveBtn.disabled = false;
     }
 
-    async function saveToLedger() {
-      const items = Object.values(cart);
+    function saveToLedger() {
+      var items = Object.keys(cart).map(function(k) { return cart[k]; });
       if (items.length === 0) return;
 
-      const saveBtn = document.getElementById('save-btn');
+      var saveBtn = document.getElementById('save-btn');
       saveBtn.disabled = true;
       saveBtn.textContent = 'Saving...';
 
-      try {
-        const res = await fetch('/api/ledger', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items })
-        });
+      fetch('/api/ledger', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: items })
+      })
+      .then(function(res) {
         if (!res.ok) throw new Error('Save failed');
-
+        return res.json();
+      })
+      .then(function() {
         clearCart();
         showToast('Saved to Ledger!');
-      } catch (err) {
+      })
+      .catch(function() {
         alert('Error saving to ledger. Please check connection.');
-      } finally {
+      })
+      .finally(function() {
         saveBtn.textContent = 'Save to Ledger';
         saveBtn.disabled = Object.keys(cart).length === 0;
-      }
+      });
     }
 
     function switchTab(tab) {
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      var tabBtns = document.querySelectorAll('.tab-btn');
+      tabBtns[0].classList.remove('active');
+      tabBtns[1].classList.remove('active');
+      document.getElementById('pos-view').classList.remove('active');
+      document.getElementById('ledger-view').classList.remove('active');
 
       if (tab === 'pos') {
-        document.querySelectorAll('.tab-btn')[0].classList.add('active');
+        tabBtns[0].classList.add('active');
         document.getElementById('pos-view').classList.add('active');
       } else {
-        document.querySelectorAll('.tab-btn')[1].classList.add('active');
+        tabBtns[1].classList.add('active');
         document.getElementById('ledger-view').classList.add('active');
         loadLedger();
       }
     }
 
-    // Set default date filter to today (IST)
-    const todayIST = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    var todayIST = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     document.getElementById('filter-date').value = todayIST;
 
     function resetDateFilter() {
@@ -738,76 +724,76 @@ app.get('/', (req, res) => {
       loadLedger();
     }
 
-    async function loadLedger() {
-      const dateVal = document.getElementById('filter-date').value;
-      const url = dateVal ? \`/api/ledger?date=\${dateVal}\` : '/api/ledger';
+    function loadLedger() {
+      var dateVal = document.getElementById('filter-date').value;
+      var url = dateVal ? '/api/ledger?date=' + encodeURIComponent(dateVal) : '/api/ledger';
 
-      try {
-        const res = await fetch(url);
-        const data = await res.json();
-        const entries = data.entries || [];
+      fetch(url)
+        .then(function(res) { return res.json(); })
+        .then(function(data) {
+          var entries = data.entries || [];
+          var totalRevenue = 0;
+          var totalQty = 0;
+          var tbody = document.getElementById('ledger-body');
 
-        let totalRevenue = 0;
-        let totalQty = 0;
+          if (entries.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">No entries found for this date.</td></tr>';
+          } else {
+            tbody.innerHTML = entries.map(function(entry) {
+              totalRevenue += entry.totalAmount;
+              totalQty += entry.totalQty;
 
-        const tbody = document.getElementById('ledger-body');
-        if (entries.length === 0) {
-          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">No entries found for this date.</td></tr>';
-        } else {
-          tbody.innerHTML = entries.map(entry => {
-            totalRevenue += entry.totalAmount;
-            totalQty += entry.totalQty;
+              var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
+                timeZone: 'Asia/Kolkata',
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true
+              });
 
-            const timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
-              timeZone: 'Asia/Kolkata',
-              day: '2-digit',
-              month: 'short',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: true
-            });
+              var pills = entry.items.map(function(i) {
+                return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + ' = ₹' + i.subtotal + '</span>';
+              }).join('');
 
-            const pills = entry.items.map(i =>
-              \`<span class="pill">\${i.name} ₹\${i.price} × \${i.qty} = ₹\${i.subtotal}</span>\`
-            ).join('');
+              return (
+                '<tr>' +
+                  '<td style="white-space:nowrap;">' + timeStr + '</td>' +
+                  '<td><div class="item-pills">' + pills + '</div></td>' +
+                  '<td><strong>' + entry.totalQty + '</strong></td>' +
+                  '<td style="color:var(--accent);font-weight:700;">₹' + entry.totalAmount + '</td>' +
+                  '<td><button class="del-btn" onclick="deleteEntry(\'' + entry._id + '\')">Delete</button></td>' +
+                '</tr>'
+              );
+            }).join('');
+          }
 
-            return \`
-              <tr>
-                <td style="white-space:nowrap;">\${timeStr}</td>
-                <td><div class="item-pills">\${pills}</div></td>
-                <td><strong>\${entry.totalQty}</strong></td>
-                <td style="color:var(--accent);font-weight:700;">₹\${entry.totalAmount}</td>
-                <td><button class="del-btn" onclick="deleteEntry('\${entry._id}')">Delete</button></td>
-              </tr>
-            \`;
-          }).join('');
-        }
-
-        document.getElementById('stat-entries').textContent = entries.length;
-        document.getElementById('stat-qty').textContent = totalQty;
-        document.getElementById('stat-revenue').textContent = totalRevenue;
-      } catch (err) {
-        console.error(err);
-      }
+          document.getElementById('stat-entries').textContent = entries.length;
+          document.getElementById('stat-qty').textContent = totalQty;
+          document.getElementById('stat-revenue').textContent = totalRevenue;
+        })
+        .catch(function(err) {
+          console.error(err);
+        });
     }
 
-    async function deleteEntry(id) {
+    function deleteEntry(id) {
       if (!confirm('Delete this ledger entry?')) return;
-      await fetch(\`/api/ledger/\${id}\`, { method: 'DELETE' });
-      loadLedger();
+      fetch('/api/ledger/' + id, { method: 'DELETE' })
+        .then(function() { loadLedger(); });
     }
 
     function showToast(msg) {
-      const toast = document.getElementById('toast');
+      var toast = document.getElementById('toast');
       toast.textContent = msg;
       toast.classList.add('show');
-      setTimeout(() => toast.classList.remove('show'), 2000);
+      setTimeout(function() { toast.classList.remove('show'); }, 2000);
     }
   </script>
 </body>
 </html>`);
 });
 
-app.listen(PORT, () => {
-  console.log(\`Server running on port \${PORT}\`);
+app.listen(PORT, function() {
+  console.log('Server running on port ' + PORT);
 });
