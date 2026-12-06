@@ -105,7 +105,7 @@ app.get('/app.js', function(req, res) {
   res.send(`
 var MENU_ITEMS = [
   { id: 'chai-12', name: 'Chai', price: 12 },
-  { id: 'chai-5', name: 'Chai', price: 5 },
+  { id: 'chai-6', name: 'Chai', price: 6 },
   { id: 'chai-15', name: 'Chai', price: 15 },
   { id: 'chai-18', name: 'Chai', price: 18 },
   { id: 'momo-30', name: 'Momo', price: 30 },
