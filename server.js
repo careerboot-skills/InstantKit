@@ -71,7 +71,7 @@ app.post('/api/ledger', async function(req, res) {
     await entry.save();
     res.status(201).json({ success: true, entry: entry });
   } catch (err) {
-    console.error(err);
+    console.error('Save error:', err);
     res.status(500).json({ error: 'Failed to save ledger entry' });
   }
 });
@@ -85,7 +85,7 @@ app.get('/api/ledger', async function(req, res) {
     var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(500);
     res.json({ entries: entries });
   } catch (err) {
-    console.error(err);
+    console.error('Fetch error:', err);
     res.status(500).json({ error: 'Failed to fetch ledger' });
   }
 });
@@ -95,6 +95,7 @@ app.delete('/api/ledger/:id', async function(req, res) {
     await LedgerEntry.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
+    console.error('Delete error:', err);
     res.status(500).json({ error: 'Failed to delete entry' });
   }
 });
@@ -112,15 +113,68 @@ var MENU_ITEMS = [
   { id: 'momo-40', name: 'Momo', price: 40 },
   { id: 'momo-50', name: 'Momo', price: 50 },
   { id: 'cookie-5', name: 'Cookie', price: 5 },
-  { id: 'bun-30', name: 'Bun', price: 30 }
+  { id: 'bun-30', name: 'Bun', price: 30 },
+  { id: 'cigarette-15', name: 'Cigarette', price: 15 },
+  { id: 'cigarette-10', name: 'Cigarette', price: 10 }
 ];
 
+var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var cart = {};
 
 function getTodayIST() {
   var now = new Date();
   var ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(0, 10);
+}
+
+function getLocalEntries() {
+  try {
+    var raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalEntry(items) {
+  var entries = getLocalEntries();
+  var totalAmount = 0;
+  var totalQty = 0;
+  var formattedItems = items.map(function(item) {
+    var price = Number(item.price);
+    var qty = Number(item.qty);
+    var subtotal = price * qty;
+    totalAmount += subtotal;
+    totalQty += qty;
+    return {
+      name: String(item.name),
+      price: price,
+      qty: qty,
+      subtotal: subtotal
+    };
+  });
+
+  var newEntry = {
+    _id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    items: formattedItems,
+    totalAmount: totalAmount,
+    totalQty: totalQty,
+    dateStr: getTodayIST(),
+    createdAt: new Date().toISOString()
+  };
+
+  entries.unshift(newEntry);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch (e) {}
+  return newEntry;
+}
+
+function deleteLocalEntry(id) {
+  var entries = getLocalEntries().filter(function(e) { return e._id !== id; });
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch (e) {}
 }
 
 function renderMenu() {
@@ -225,7 +279,7 @@ function saveToLedger() {
     body: JSON.stringify({ items: items })
   })
   .then(function(res) {
-    if (!res.ok) throw new Error('Save failed');
+    if (!res.ok) throw new Error('Server save failed');
     return res.json();
   })
   .then(function() {
@@ -233,7 +287,9 @@ function saveToLedger() {
     showToast('Saved to Ledger!');
   })
   .catch(function() {
-    alert('Error saving to ledger. Please check connection.');
+    saveLocalEntry(items);
+    clearCart();
+    showToast('Saved locally (DB offline)');
   })
   .finally(function() {
     saveBtn.textContent = 'Save to Ledger';
@@ -266,54 +322,69 @@ function resetDateFilter() {
   loadLedger();
 }
 
+function renderLedgerRows(entries) {
+  var totalRevenue = 0;
+  var totalQty = 0;
+  var tbody = document.getElementById('ledger-body');
+
+  if (!entries || entries.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this date.</td></tr>';
+  } else {
+    tbody.innerHTML = entries.map(function(entry) {
+      totalRevenue += Number(entry.totalAmount || 0);
+      totalQty += Number(entry.totalQty || 0);
+
+      var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+
+      var pills = (entry.items || []).map(function(i) {
+        return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + ' = ₹' + i.subtotal + '</span>';
+      }).join('');
+
+      return '<tr>' +
+        '<td style="white-space:nowrap;">' + timeStr + '</td>' +
+        '<td><div class="item-pills">' + pills + '</div></td>' +
+        '<td><strong>' + entry.totalQty + '</strong></td>' +
+        '<td style="color:#f59e0b;font-weight:700;">₹' + entry.totalAmount + '</td>' +
+        '<td><button type="button" class="del-btn" data-id="' + entry._id + '">Delete</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  document.getElementById('stat-entries').textContent = String(entries ? entries.length : 0);
+  document.getElementById('stat-qty').textContent = String(totalQty);
+  document.getElementById('stat-revenue').textContent = String(totalRevenue);
+}
+
 function loadLedger() {
   var dateVal = document.getElementById('filter-date').value;
   var url = dateVal ? '/api/ledger?date=' + encodeURIComponent(dateVal) : '/api/ledger';
 
+  var localEntries = getLocalEntries().filter(function(e) {
+    return !dateVal || e.dateStr === dateVal;
+  });
+
   fetch(url)
-    .then(function(res) { return res.json(); })
-    .then(function(data) {
-      var entries = data.entries || [];
-      var totalRevenue = 0;
-      var totalQty = 0;
-      var tbody = document.getElementById('ledger-body');
-
-      if (entries.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this date.</td></tr>';
-      } else {
-        tbody.innerHTML = entries.map(function(entry) {
-          totalRevenue += entry.totalAmount;
-          totalQty += entry.totalQty;
-
-          var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
-            timeZone: 'Asia/Kolkata',
-            day: '2-digit',
-            month: 'short',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true
-          });
-
-          var pills = entry.items.map(function(i) {
-            return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + ' = ₹' + i.subtotal + '</span>';
-          }).join('');
-
-          return '<tr>' +
-            '<td style="white-space:nowrap;">' + timeStr + '</td>' +
-            '<td><div class="item-pills">' + pills + '</div></td>' +
-            '<td><strong>' + entry.totalQty + '</strong></td>' +
-            '<td style="color:#f59e0b;font-weight:700;">₹' + entry.totalAmount + '</td>' +
-            '<td><button type="button" class="del-btn" data-id="' + entry._id + '">Delete</button></td>' +
-          '</tr>';
-        }).join('');
-      }
-
-      document.getElementById('stat-entries').textContent = String(entries.length);
-      document.getElementById('stat-qty').textContent = String(totalQty);
-      document.getElementById('stat-revenue').textContent = String(totalRevenue);
+    .then(function(res) {
+      if (!res.ok) throw new Error('Fetch failed');
+      return res.json();
     })
-    .catch(function(err) {
-      console.error(err);
+    .then(function(data) {
+      var serverEntries = data.entries || [];
+      var combined = serverEntries.concat(localEntries);
+      combined.sort(function(a, b) {
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
+      renderLedgerRows(combined);
+    })
+    .catch(function() {
+      renderLedgerRows(localEntries);
     });
 }
 
@@ -351,6 +422,13 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!btn) return;
     var id = btn.getAttribute('data-id');
     if (!confirm('Delete this ledger entry?')) return;
+
+    if (String(id).indexOf('local_') === 0) {
+      deleteLocalEntry(id);
+      loadLedger();
+      return;
+    }
+
     fetch('/api/ledger/' + id, { method: 'DELETE' }).then(function() {
       loadLedger();
     });
