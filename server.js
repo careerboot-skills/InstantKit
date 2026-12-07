@@ -1,5 +1,6 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const ExcelJS = require('exceljs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -36,6 +37,22 @@ function getISTDateString(date) {
   var d = date || new Date();
   var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
   return istTime.toISOString().slice(0, 10);
+}
+
+function getISTTimeString(date) {
+  var d = new Date(date);
+  var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
+  return istTime.toISOString().slice(11, 16); // HH:MM
+}
+
+function filterByTimePeriod(entries, fromTime, toTime) {
+  if (!fromTime && !toTime) return entries;
+  return entries.filter(function(entry) {
+    var hhmm = getISTTimeString(entry.createdAt);
+    if (fromTime && hhmm < fromTime) return false;
+    if (toTime && hhmm > toTime) return false;
+    return true;
+  });
 }
 
 app.post('/api/ledger', async function(req, res) {
@@ -82,7 +99,8 @@ app.get('/api/ledger', async function(req, res) {
     if (req.query.date) {
       filter.dateStr = String(req.query.date);
     }
-    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(500);
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000);
+    entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
     res.json({ entries: entries });
   } catch (err) {
     console.error('Fetch error:', err);
@@ -100,11 +118,238 @@ app.delete('/api/ledger/:id', async function(req, res) {
   }
 });
 
+// Export Colourful Excel with Conditional Formatting
+app.get('/api/ledger/export', async function(req, res) {
+  try {
+    var filter = {};
+    if (req.query.date) {
+      filter.dateStr = String(req.query.date);
+    }
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000);
+    entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
+
+    var totalBills = entries.length;
+    var totalQty = 0;
+    var totalRevenue = 0;
+    var itemMap = {};
+
+    entries.forEach(function(entry) {
+      totalQty += Number(entry.totalQty || 0);
+      totalRevenue += Number(entry.totalAmount || 0);
+      (entry.items || []).forEach(function(i) {
+        var key = i.name + ' (₹' + i.price + ')';
+        if (!itemMap[key]) {
+          itemMap[key] = { name: i.name, price: i.price, qty: 0, revenue: 0 };
+        }
+        itemMap[key].qty += Number(i.qty || 0);
+        itemMap[key].revenue += Number(i.subtotal || 0);
+      });
+    });
+
+    var abv = totalBills > 0 ? Number((totalRevenue / totalBills).toFixed(2)) : 0;
+    var upt = totalBills > 0 ? Number((totalQty / totalBills).toFixed(2)) : 0;
+
+    var workbook = new ExcelJS.Workbook();
+    workbook.creator = 'Daily Sales Ledger';
+    workbook.created = new Date();
+
+    // Sheet 1: KPIs & Item Summary
+    var summarySheet = workbook.addWorksheet('KPIs & Summary', {
+      views: [{ state: 'frozen', ySplit: 1 }]
+    });
+
+    summarySheet.columns = [
+      { width: 26 },
+      { width: 18 },
+      { width: 18 },
+      { width: 20 }
+    ];
+
+    var titleRow = summarySheet.addRow(['DAILY SALES LEDGER - KPI & ITEM REPORT']);
+    summarySheet.mergeCells('A1:D1');
+    titleRow.height = 30;
+    titleRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+    titleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+
+    var filterLabel = 'Date: ' + (req.query.date || 'All Dates') +
+      ' | Time: ' + (req.query.fromTime || '00:00') + ' to ' + (req.query.toTime || '23:59');
+    var subRow = summarySheet.addRow([filterLabel]);
+    summarySheet.mergeCells('A2:D2');
+    subRow.getCell(1).font = { italic: true, size: 10, color: { argb: 'FFCBD5E1' } };
+    subRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+    subRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+
+    summarySheet.addRow([]);
+
+    var kpiHeader = summarySheet.addRow(['KPI Metric', 'Value', 'Notes', 'Target / Status']);
+    kpiHeader.eachCell(function(cell) {
+      cell.font = { bold: true, color: { argb: 'FF000000' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    var kpiRows = [
+      ['Total Bills (Entries)', totalBills, 'Completed transactions', 'Active'],
+      ['Total Items Sold (Units)', totalQty, 'Sum of all quantities', 'Volume'],
+      ['Total Revenue (₹)', totalRevenue, 'Gross sales', 'INR'],
+      ['ABV (Avg Bill Value ₹)', abv, 'Revenue / Bills', 'Higher is better'],
+      ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric']
+    ];
+
+    kpiRows.forEach(function(r, idx) {
+      var row = summarySheet.addRow(r);
+      var bg = idx % 2 === 0 ? 'FFF8FAFC' : 'FFE2E8F0';
+      row.eachCell(function(cell, colNumber) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+        if (colNumber === 2) {
+          cell.font = { bold: true, color: { argb: 'FF0F172A' } };
+          cell.alignment = { horizontal: 'right' };
+        }
+      });
+    });
+
+    summarySheet.addRow([]);
+
+    var itemHeader = summarySheet.addRow(['Item Name', 'Unit Price (₹)', 'Qty Sold', 'Total Revenue (₹)']);
+    itemHeader.eachCell(function(cell) {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    var itemStartRow = itemHeader.number + 1;
+    var itemList = Object.values(itemMap).sort(function(a, b) { return b.revenue - a.revenue; });
+
+    itemList.forEach(function(it) {
+      var r = summarySheet.addRow([it.name, it.price, it.qty, it.revenue]);
+      r.eachCell(function(cell, colNumber) {
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+        if (colNumber >= 2) cell.alignment = { horizontal: 'right' };
+      });
+    });
+
+    var itemEndRow = summarySheet.lastRow.number;
+    if (itemEndRow >= itemStartRow) {
+      summarySheet.addConditionalFormatting({
+        ref: 'D' + itemStartRow + ':D' + itemEndRow,
+        rules: [
+          {
+            type: 'colorScale',
+            cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
+            color: [{ argb: 'FFFEE2E2' }, { argb: 'FFFEF08A' }, { argb: 'FF86EFAC' }]
+          }
+        ]
+      });
+      summarySheet.addConditionalFormatting({
+        ref: 'C' + itemStartRow + ':C' + itemEndRow,
+        rules: [
+          {
+            type: 'dataBar',
+            cfvo: [{ type: 'min' }, { type: 'max' }],
+            color: { argb: 'FF3B82F6' }
+          }
+        ]
+      });
+    }
+
+    // Sheet 2: Detailed Ledger
+    var ledgerSheet = workbook.addWorksheet('Detailed Ledger', {
+      views: [{ state: 'frozen', ySplit: 1 }]
+    });
+
+    ledgerSheet.columns = [
+      { header: 'Date (IST)', key: 'date', width: 14 },
+      { header: 'Time (IST)', key: 'time', width: 14 },
+      { header: 'Sold Items', key: 'items', width: 48 },
+      { header: 'Total Qty', key: 'qty', width: 14 },
+      { header: 'Total Amount (₹)', key: 'amount', width: 18 }
+    ];
+
+    var lHeader = ledgerSheet.getRow(1);
+    lHeader.height = 24;
+    lHeader.eachCell(function(cell) {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    entries.forEach(function(entry, idx) {
+      var timeStr = new Date(entry.createdAt).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+      var itemsText = (entry.items || []).map(function(i) {
+        return i.name + ' ₹' + i.price + ' x ' + i.qty;
+      }).join(', ');
+
+      var row = ledgerSheet.addRow({
+        date: entry.dateStr,
+        time: timeStr,
+        items: itemsText,
+        qty: entry.totalQty,
+        amount: entry.totalAmount
+      });
+
+      var rowBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF1F5F9';
+      row.eachCell(function(cell, colNumber) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+        if (colNumber >= 4) cell.alignment = { horizontal: 'right' };
+      });
+    });
+
+    var lastLedgerRow = ledgerSheet.lastRow.number;
+    if (lastLedgerRow >= 2) {
+      ledgerSheet.addConditionalFormatting({
+        ref: 'E2:E' + lastLedgerRow,
+        rules: [
+          {
+            type: 'colorScale',
+            cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
+            color: [{ argb: 'FFFEF3C7' }, { argb: 'FFFDE68A' }, { argb: 'FF34D399' }]
+          }
+        ]
+      });
+      ledgerSheet.addConditionalFormatting({
+        ref: 'D2:D' + lastLedgerRow,
+        rules: [
+          {
+            type: 'cellIs',
+            operator: 'greaterThanOrEqual',
+            formulae: [5],
+            style: {
+              fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFBFDBFE' } },
+              font: { bold: true, color: { argb: 'FF1E3A8A' } }
+            }
+          }
+        ]
+      });
+    }
+
+    var fileName = 'Sales_Ledger_' + (req.query.date || 'All') + '.xlsx';
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="' + fileName + '"');
+
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (err) {
+    console.error('Excel export error:', err);
+    res.status(500).json({ error: 'Failed to export Excel' });
+  }
+});
+
 app.get('/app.js', function(req, res) {
   res.type('application/javascript');
   res.send(`
 var MENU_ITEMS = [
-  { id: 'chai-6', name: 'Chai', price: 6 },
+  { id: 'chai-5', name: 'Chai', price: 5 },
   { id: 'chai-10', name: 'Chai', price: 10 },
   { id: 'chai-12', name: 'Chai', price: 12 },
   { id: 'chai-15', name: 'Chai', price: 15 },
@@ -128,6 +373,12 @@ function getTodayIST() {
   var now = new Date();
   var ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(0, 10);
+}
+
+function getISTTimeHHMM(dateStr) {
+  var d = new Date(dateStr);
+  var ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
+  return ist.toISOString().slice(11, 16);
 }
 
 function getLocalEntries() {
@@ -320,8 +571,10 @@ function switchTab(tab) {
   }
 }
 
-function resetDateFilter() {
+function resetFilters() {
   document.getElementById('filter-date').value = '';
+  document.getElementById('filter-from-time').value = '';
+  document.getElementById('filter-to-time').value = '';
   loadLedger();
 }
 
@@ -331,7 +584,7 @@ function renderLedgerRows(entries) {
   var tbody = document.getElementById('ledger-body');
 
   if (!entries || entries.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this date.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this period.</td></tr>';
   } else {
     tbody.innerHTML = entries.map(function(entry) {
       totalRevenue += Number(entry.totalAmount || 0);
@@ -360,17 +613,42 @@ function renderLedgerRows(entries) {
     }).join('');
   }
 
-  document.getElementById('stat-entries').textContent = String(entries ? entries.length : 0);
+  var billCount = entries ? entries.length : 0;
+  var abv = billCount > 0 ? (totalRevenue / billCount).toFixed(2) : '0.00';
+  var upt = billCount > 0 ? (totalQty / billCount).toFixed(2) : '0.00';
+
+  document.getElementById('stat-entries').textContent = String(billCount);
   document.getElementById('stat-qty').textContent = String(totalQty);
   document.getElementById('stat-revenue').textContent = String(totalRevenue);
+  document.getElementById('stat-abv').textContent = String(abv);
+  document.getElementById('stat-upt').textContent = String(upt);
+}
+
+function buildFilterQuery() {
+  var params = [];
+  var dateVal = document.getElementById('filter-date').value;
+  var fromTime = document.getElementById('filter-from-time').value;
+  var toTime = document.getElementById('filter-to-time').value;
+
+  if (dateVal) params.push('date=' + encodeURIComponent(dateVal));
+  if (fromTime) params.push('fromTime=' + encodeURIComponent(fromTime));
+  if (toTime) params.push('toTime=' + encodeURIComponent(toTime));
+
+  return params.length > 0 ? '?' + params.join('&') : '';
 }
 
 function loadLedger() {
   var dateVal = document.getElementById('filter-date').value;
-  var url = dateVal ? '/api/ledger?date=' + encodeURIComponent(dateVal) : '/api/ledger';
+  var fromTime = document.getElementById('filter-from-time').value;
+  var toTime = document.getElementById('filter-to-time').value;
+  var url = '/api/ledger' + buildFilterQuery();
 
   var localEntries = getLocalEntries().filter(function(e) {
-    return !dateVal || e.dateStr === dateVal;
+    if (dateVal && e.dateStr !== dateVal) return false;
+    var hhmm = getISTTimeHHMM(e.createdAt);
+    if (fromTime && hhmm < fromTime) return false;
+    if (toTime && hhmm > toTime) return false;
+    return true;
   });
 
   fetch(url)
@@ -389,6 +667,10 @@ function loadLedger() {
     .catch(function() {
       renderLedgerRows(localEntries);
     });
+}
+
+function exportExcel() {
+  window.location.href = '/api/ledger/export' + buildFilterQuery();
 }
 
 function showToast(msg) {
@@ -410,7 +692,10 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('clear-btn').addEventListener('click', clearCart);
   document.getElementById('save-btn').addEventListener('click', saveToLedger);
   document.getElementById('filter-date').addEventListener('change', loadLedger);
-  document.getElementById('reset-date-btn').addEventListener('click', resetDateFilter);
+  document.getElementById('filter-from-time').addEventListener('change', loadLedger);
+  document.getElementById('filter-to-time').addEventListener('change', loadLedger);
+  document.getElementById('reset-date-btn').addEventListener('click', resetFilters);
+  document.getElementById('export-excel-btn').addEventListener('click', exportExcel);
 
   document.getElementById('cart-items').addEventListener('click', function(e) {
     var btn = e.target.closest('.qty-btn');
@@ -715,15 +1000,21 @@ app.get('/', function(req, res) {
 
     .ledger-controls {
       display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      justify-content: space-between;
-      align-items: center;
+      flex-direction: column;
+      gap: 14px;
       margin-bottom: 16px;
       background: var(--surface);
       padding: 14px 16px;
       border-radius: 12px;
       border: 1px solid var(--border);
+    }
+
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
     }
 
     .date-filter {
@@ -733,30 +1024,47 @@ app.get('/', function(req, res) {
       flex-wrap: wrap;
     }
 
-    input[type="date"] {
+    .filter-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    input[type="date"],
+    input[type="time"] {
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 8px 12px;
+      padding: 8px 10px;
       border-radius: 8px;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
+    }
+
+    .export-btn {
+      background: var(--success);
+      color: #000;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
     }
 
     .ledger-stats {
-      display: flex;
-      gap: 12px;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
     }
 
     .stat-box {
       background: var(--bg);
-      padding: 8px 14px;
+      padding: 10px 12px;
       border-radius: 8px;
       border: 1px solid var(--border);
     }
 
     .stat-label {
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       color: var(--text-muted);
       text-transform: uppercase;
     }
@@ -765,6 +1073,7 @@ app.get('/', function(req, res) {
       font-size: 1.1rem;
       font-weight: 700;
       color: var(--accent);
+      margin-top: 2px;
     }
 
     .ledger-card {
@@ -878,14 +1187,21 @@ app.get('/', function(req, res) {
 
     <section id="ledger-view" class="view">
       <div class="ledger-controls">
-        <div class="date-filter">
-          <label for="filter-date" style="font-size:0.9rem;color:var(--text-muted);">Date:</label>
-          <input type="date" id="filter-date" />
-          <button type="button" id="reset-date-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All</button>
+        <div class="filter-row">
+          <div class="date-filter">
+            <span class="filter-label">Date:</span>
+            <input type="date" id="filter-date" />
+            <span class="filter-label">From:</span>
+            <input type="time" id="filter-from-time" />
+            <span class="filter-label">To:</span>
+            <input type="time" id="filter-to-time" />
+            <button type="button" id="reset-date-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All</button>
+          </div>
+          <button type="button" id="export-excel-btn" class="export-btn">Export Excel (.xlsx)</button>
         </div>
         <div class="ledger-stats">
           <div class="stat-box">
-            <div class="stat-label">Entries</div>
+            <div class="stat-label">Bills</div>
             <div class="stat-value" id="stat-entries">0</div>
           </div>
           <div class="stat-box">
@@ -895,6 +1211,14 @@ app.get('/', function(req, res) {
           <div class="stat-box">
             <div class="stat-label">Revenue</div>
             <div class="stat-value">₹<span id="stat-revenue">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">ABV</div>
+            <div class="stat-value">₹<span id="stat-abv">0.00</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">UPT</div>
+            <div class="stat-value" id="stat-upt">0.00</div>
           </div>
         </div>
       </div>
