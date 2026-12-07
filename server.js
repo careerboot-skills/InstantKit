@@ -274,7 +274,7 @@ app.delete('/api/ledger/:id', async function(req, res) {
   }
 });
 
-// Export Colourful Excel with Conditional Formatting & Growth Metrics
+// Export Colourful Excel with Custom Alignment, Conditional Formatting & Growth Metrics
 app.get('/api/ledger/export', async function(req, res) {
   try {
     var filter = {};
@@ -331,16 +331,16 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     summarySheet.columns = [
-      { width: 30 },
-      { width: 18 },
-      { width: 26 },
-      { width: 20 }
+      { width: 32 },
+      { width: 20 },
+      { width: 28 },
+      { width: 22 }
     ];
 
     var titleRow = summarySheet.addRow(['DAILY SALES LEDGER - KPI & ITEM REPORT']);
     summarySheet.mergeCells('A1:D1');
-    titleRow.height = 30;
-    titleRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+    titleRow.height = 32;
+    titleRow.getCell(1).font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
     titleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
     titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
 
@@ -348,15 +348,17 @@ app.get('/api/ledger/export', async function(req, res) {
       ' | Time: ' + (req.query.fromTime || '00:00') + ' to ' + (req.query.toTime || '23:59');
     var subRow = summarySheet.addRow([filterLabel]);
     summarySheet.mergeCells('A2:D2');
-    subRow.getCell(1).font = { italic: true, size: 10, color: { argb: 'FFCBD5E1' } };
+    subRow.height = 22;
+    subRow.getCell(1).font = { italic: true, size: 10.5, color: { argb: 'FFE2E8F0' } };
     subRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
     subRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
 
-    summarySheet.addRow([]);
+    summarySheet.addRow([]).height = 10;
 
     var kpiHeader = summarySheet.addRow(['KPI Metric', 'Value', 'Notes', 'Target / Status']);
+    kpiHeader.height = 24;
     kpiHeader.eachCell(function(cell) {
-      cell.font = { bold: true, color: { argb: 'FF000000' } };
+      cell.font = { bold: true, size: 11, color: { argb: 'FF000000' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
       cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
@@ -376,27 +378,35 @@ app.get('/api/ledger/export', async function(req, res) {
 
     kpiRows.forEach(function(r, idx) {
       var row = summarySheet.addRow(r);
+      row.height = 22;
       var bg = idx % 2 === 0 ? 'FFF8FAFC' : 'FFE2E8F0';
       row.eachCell(function(cell, colNumber) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 2) {
+        if (colNumber === 1 || colNumber === 3) {
+          cell.font = { size: 11, color: { argb: 'FF0F172A' } };
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+        } else if (colNumber === 2) {
           var fontColor = 'FF0F172A';
           if (idx >= 6) {
             if (r[3] === 'Up') fontColor = 'FF059669';
             else if (r[3] === 'Down') fontColor = 'FFDC2626';
           }
-          cell.font = { bold: true, color: { argb: fontColor } };
-          cell.alignment = { horizontal: 'right' };
+          cell.font = { bold: true, size: 11, color: { argb: fontColor } };
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        } else if (colNumber === 4) {
+          cell.font = { size: 11, color: { argb: 'FF0F172A' } };
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
         }
       });
     });
 
-    summarySheet.addRow([]);
+    summarySheet.addRow([]).height = 12;
 
     var itemHeader = summarySheet.addRow(['Item Name', 'Unit Price (₹)', 'Qty Sold', 'Total Revenue (₹)']);
+    itemHeader.height = 24;
     itemHeader.eachCell(function(cell) {
-      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
       cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
@@ -407,9 +417,11 @@ app.get('/api/ledger/export', async function(req, res) {
 
     itemList.forEach(function(it) {
       var r = summarySheet.addRow([it.name, it.price, it.qty, it.revenue]);
-      r.eachCell(function(cell, colNumber) {
+      r.height = 22;
+      r.eachCell(function(cell) {
+        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber >= 2) cell.alignment = { horizontal: 'right' };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
       });
     });
 
@@ -443,17 +455,17 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     ledgerSheet.columns = [
-      { header: 'Date (IST)', key: 'date', width: 14 },
-      { header: 'Time (IST)', key: 'time', width: 14 },
-      { header: 'Sold Items', key: 'items', width: 52 },
-      { header: 'Total Qty', key: 'qty', width: 14 },
+      { header: 'Date (IST)', key: 'date', width: 15 },
+      { header: 'Time (IST)', key: 'time', width: 15 },
+      { header: 'Sold Items', key: 'items', width: 54 },
+      { header: 'Total Qty', key: 'qty', width: 15 },
       { header: 'Total Amount (₹)', key: 'amount', width: 18 }
     ];
 
     var lHeader = ledgerSheet.getRow(1);
     lHeader.height = 24;
     lHeader.eachCell(function(cell) {
-      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
       cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
@@ -480,12 +492,20 @@ app.get('/api/ledger/export', async function(req, res) {
         qty: entry.totalQty,
         amount: entry.totalAmount
       });
+      row.height = 22;
 
       var rowBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF1F5F9';
       row.eachCell(function(cell, colNumber) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber >= 4) cell.alignment = { horizontal: 'right' };
+        if (colNumber === 1 || colNumber === 2) {
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        } else if (colNumber === 3) {
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+        } else {
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        }
       });
     });
 
@@ -1400,7 +1420,6 @@ app.get('/', function(req, res) {
       cursor: not-allowed;
     }
 
-    /* On-Screen Markdown Number Keypad Modal */
     .md-modal-backdrop {
       position: fixed;
       inset: 0;
