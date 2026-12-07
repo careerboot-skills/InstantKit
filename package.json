@@ -1,14 +1,14 @@
 {
   "name": "cafe-daedger",
-  "version": "1.1.0",
-  "description": "Mobile-first POS and Dailme Analysis, KPIs, and Excel Export",
-  "main": "server.js",
+  "version": "1.0",
+  "description": "Mobilt POS and Dailme Analysis, KPIs, and Excel Export",
+  "main": "seer.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node ser.js"
   },
   "dependencies": {
-    "exceljs": "^4.4.0",
+    "exceljs": "^4.",
     "express": "^4.12",
-    "mongoose": "^8.5.1"
+    "mongoose": "^.1"
   }
 }
