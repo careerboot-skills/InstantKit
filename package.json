@@ -1,12 +1,13 @@
 {
   "name": "cafe-daily-ledger",
-  "version": "1.0.0",
-  "description": "Mobile-first POS and Daily Sales Ledger",
+  "version": "1.1.0",
+  "description": "Mobile-first POS and Daily Sales Ledger with Time Analysis, KPIs, and Excel Export",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "express": "^4.19.2",
     "mongoose": "^8.5.1"
   }
