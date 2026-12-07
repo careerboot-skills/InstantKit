@@ -525,7 +525,7 @@ var MENU_ITEMS = [
   { id: 'full chai-12', name: 'Full Chai', price: 12 },
   { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
   { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
-  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
+  { id: 'momo ²pcs-12', name: 'Momo ²pcs', price: 12 },
   { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
   { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
   { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
