@@ -6,6 +6,77 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/cafe_ledger';
 
+const MENU_ITEMS = [
+  { id: 'cutting chai-6', name: 'Cutting Chai', price: 6 },
+  { id: 'some chai-10', name: 'Some Chai', price: 10 },
+  { id: 'full chai-12', name: 'Full Chai', price: 12 },
+  { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
+  { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
+  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
+  { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
+  { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
+  { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
+  { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45 },
+  { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50 },
+  { id: 'cookie-5', name: 'Cookie', price: 5 },
+  { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
+  { id: 'cigarette-10', name: 'Cigarette', price: 10 },
+  { id: 'cigarette-15', name: 'Cigarette', price: 15 }
+];
+
+function resolveMenuItemName(rawName, rawPrice) {
+  var name = String(rawName || '').trim();
+  var price = Number(rawPrice);
+  var lower = name.toLowerCase();
+
+  // 1. Exact case-insensitive name + price match
+  var exact = MENU_ITEMS.find(function(m) {
+    return m.name.toLowerCase() === lower && Number(m.price) === price;
+  });
+  if (exact) return exact.name;
+
+  // 2. Price + category hint for legacy shortened names (e.g., "Chai", "Momo", "Bun")
+  if (lower.indexOf('chai') !== -1) {
+    var chaiMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase().indexOf('chai') !== -1 && Number(m.price) === price;
+    });
+    if (chaiMatch) return chaiMatch.name;
+  }
+
+  if (lower.indexOf('momo') !== -1) {
+    var momoMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase().indexOf('momo') !== -1 && Number(m.price) === price;
+    });
+    if (momoMatch) return momoMatch.name;
+  }
+
+  if (lower.indexOf('bun') !== -1) {
+    var bunMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase().indexOf('bun') !== -1 && Number(m.price) === price;
+    });
+    if (bunMatch) return bunMatch.name;
+  }
+
+  if (lower.indexOf('cigarette') !== -1 || lower.indexOf('cig') !== -1) {
+    var cigMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase().indexOf('cigarette') !== -1 && Number(m.price) === price;
+    });
+    if (cigMatch) return cigMatch.name;
+  }
+
+  if (lower.indexOf('cookie') !== -1) {
+    return 'Cookie';
+  }
+
+  // 3. Fallback to exact name match regardless of price
+  var nameOnly = MENU_ITEMS.find(function(m) {
+    return m.name.toLowerCase() === lower;
+  });
+  if (nameOnly) return nameOnly.name;
+
+  return name || 'Unknown Item';
+}
+
 app.use(express.json());
 
 mongoose.connect(MONGODB_URI)
@@ -129,7 +200,7 @@ app.post('/api/ledger', async function(req, res) {
       totalAmount += subtotal;
       totalQty += qty;
       return {
-        name: String(item.name),
+        name: resolveMenuItemName(item.name, price),
         price: price,
         qty: qty,
         subtotal: subtotal
@@ -157,8 +228,16 @@ app.get('/api/ledger', async function(req, res) {
     if (req.query.date) {
       filter.dateStr = String(req.query.date);
     }
-    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000);
-    entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
+    entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime).map(function(entry) {
+      return Object.assign({}, entry, {
+        items: (entry.items || []).map(function(i) {
+          return Object.assign({}, i, {
+            name: resolveMenuItemName(i.name, i.price)
+          });
+        })
+      });
+    });
     res.json({ entries: entries });
   } catch (err) {
     console.error('Fetch error:', err);
@@ -199,7 +278,7 @@ app.get('/api/ledger/export', async function(req, res) {
     if (req.query.date) {
       filter.dateStr = String(req.query.date);
     }
-    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000);
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
 
     var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
@@ -218,9 +297,11 @@ app.get('/api/ledger/export', async function(req, res) {
       totalQty += Number(entry.totalQty || 0);
       totalRevenue += Number(entry.totalAmount || 0);
       (entry.items || []).forEach(function(i) {
-        var key = i.name + ' (₹' + i.price + ')';
+        var exactName = resolveMenuItemName(i.name, i.price);
+        var priceNum = Number(i.price);
+        var key = exactName + ' (₹' + priceNum + ')';
         if (!itemMap[key]) {
-          itemMap[key] = { name: i.name, price: i.price, qty: 0, revenue: 0 };
+          itemMap[key] = { name: exactName, price: priceNum, qty: 0, revenue: 0 };
         }
         itemMap[key].qty += Number(i.qty || 0);
         itemMap[key].revenue += Number(i.subtotal || 0);
@@ -375,7 +456,8 @@ app.get('/api/ledger/export', async function(req, res) {
         hour12: true
       });
       var itemsText = (entry.items || []).map(function(i) {
-        return i.name + ' ₹' + i.price + ' x ' + i.qty;
+        var exactName = resolveMenuItemName(i.name, i.price);
+        return exactName + ' ₹' + i.price + ' x ' + i.qty;
       }).join(', ');
 
       var row = ledgerSheet.addRow({
