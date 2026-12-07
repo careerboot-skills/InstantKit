@@ -45,6 +45,12 @@ function getISTTimeString(date) {
   return istTime.toISOString().slice(11, 16); // HH:MM
 }
 
+function shiftDateStr(dateStr, deltaDays) {
+  var parts = dateStr.split('-').map(Number);
+  var utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + (deltaDays * 24 * 60 * 60 * 1000);
+  return new Date(utc).toISOString().slice(0, 10);
+}
+
 function filterByTimePeriod(entries, fromTime, toTime) {
   if (!fromTime && !toTime) return entries;
   return entries.filter(function(entry) {
@@ -53,6 +59,58 @@ function filterByTimePeriod(entries, fromTime, toTime) {
     if (toTime && hhmm > toTime) return false;
     return true;
   });
+}
+
+function calcGrowth(currentVal, prevVal) {
+  if (prevVal === 0) {
+    if (currentVal === 0) return { pct: 0, label: '0.0%', status: 'Flat' };
+    return { pct: null, label: 'N/A (₹0 prev)', status: 'New' };
+  }
+  var pct = ((currentVal - prevVal) / prevVal) * 100;
+  var sign = pct > 0 ? '+' : '';
+  var status = pct > 0 ? 'Up' : (pct < 0 ? 'Down' : 'Flat');
+  return {
+    pct: Number(pct.toFixed(1)),
+    label: sign + pct.toFixed(1) + '%',
+    status: status
+  };
+}
+
+function computeGrowthFromEntries(allEntries, anchorDateStr, fromTime, toTime) {
+  var filtered = filterByTimePeriod(allEntries, fromTime, toTime);
+
+  var sameDayPrevStr = shiftDateStr(anchorDateStr, -7);
+  var curWeekStart = shiftDateStr(anchorDateStr, -6);
+  var prevWeekStart = shiftDateStr(anchorDateStr, -13);
+  var prevWeekEnd = shiftDateStr(anchorDateStr, -7);
+  var curMonthStart = shiftDateStr(anchorDateStr, -29);
+  var prevMonthStart = shiftDateStr(anchorDateStr, -59);
+  var prevMonthEnd = shiftDateStr(anchorDateStr, -30);
+
+  var curDayRev = 0;
+  var prevSameDayRev = 0;
+  var curWeekRev = 0;
+  var prevWeekRev = 0;
+  var curMonthRev = 0;
+  var prevMonthRev = 0;
+
+  filtered.forEach(function(e) {
+    var d = e.dateStr;
+    var amt = Number(e.totalAmount || 0);
+    if (d === anchorDateStr) curDayRev += amt;
+    if (d === sameDayPrevStr) prevSameDayRev += amt;
+    if (d >= curWeekStart && d <= anchorDateStr) curWeekRev += amt;
+    if (d >= prevWeekStart && d <= prevWeekEnd) prevWeekRev += amt;
+    if (d >= curMonthStart && d <= anchorDateStr) curMonthRev += amt;
+    if (d >= prevMonthStart && d <= prevMonthEnd) prevMonthRev += amt;
+  });
+
+  return {
+    anchorDate: anchorDateStr,
+    sameDayLastWeek: calcGrowth(curDayRev, prevSameDayRev),
+    lastWeek: calcGrowth(curWeekRev, prevWeekRev),
+    lastMonth: calcGrowth(curMonthRev, prevMonthRev)
+  };
 }
 
 app.post('/api/ledger', async function(req, res) {
@@ -108,6 +166,22 @@ app.get('/api/ledger', async function(req, res) {
   }
 });
 
+app.get('/api/ledger/growth', async function(req, res) {
+  try {
+    var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
+    var minDate = shiftDateStr(anchorDate, -59);
+    var entries = await LedgerEntry.find({
+      dateStr: { $gte: minDate, $lte: anchorDate }
+    }).lean();
+
+    var growth = computeGrowthFromEntries(entries, anchorDate, req.query.fromTime, req.query.toTime);
+    res.json(growth);
+  } catch (err) {
+    console.error('Growth error:', err);
+    res.status(500).json({ error: 'Failed to compute growth' });
+  }
+});
+
 app.delete('/api/ledger/:id', async function(req, res) {
   try {
     await LedgerEntry.findByIdAndDelete(req.params.id);
@@ -118,7 +192,7 @@ app.delete('/api/ledger/:id', async function(req, res) {
   }
 });
 
-// Export Colourful Excel with Conditional Formatting
+// Export Colourful Excel with Conditional Formatting & Growth Metrics
 app.get('/api/ledger/export', async function(req, res) {
   try {
     var filter = {};
@@ -127,6 +201,13 @@ app.get('/api/ledger/export', async function(req, res) {
     }
     var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000);
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
+
+    var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
+    var minDate = shiftDateStr(anchorDate, -59);
+    var growthEntries = await LedgerEntry.find({
+      dateStr: { $gte: minDate, $lte: anchorDate }
+    }).lean();
+    var growth = computeGrowthFromEntries(growthEntries, anchorDate, req.query.fromTime, req.query.toTime);
 
     var totalBills = entries.length;
     var totalQty = 0;
@@ -159,9 +240,9 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     summarySheet.columns = [
+      { width: 30 },
+      { width: 18 },
       { width: 26 },
-      { width: 18 },
-      { width: 18 },
       { width: 20 }
     ];
 
@@ -195,7 +276,10 @@ app.get('/api/ledger/export', async function(req, res) {
       ['Total Items Sold (Units)', totalQty, 'Sum of all quantities', 'Volume'],
       ['Total Revenue (₹)', totalRevenue, 'Gross sales', 'INR'],
       ['ABV (Avg Bill Value ₹)', abv, 'Revenue / Bills', 'Higher is better'],
-      ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric']
+      ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric'],
+      ['Growth vs Same Day Last Week', growth.sameDayLastWeek.label, anchorDate + ' vs 7 days ago', growth.sameDayLastWeek.status],
+      ['Growth vs Last Week (7-Day)', growth.lastWeek.label, 'Last 7d vs prior 7d', growth.lastWeek.status],
+      ['Growth vs Last Month (30-Day)', growth.lastMonth.label, 'Last 30d vs prior 30d', growth.lastMonth.status]
     ];
 
     kpiRows.forEach(function(r, idx) {
@@ -205,7 +289,12 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
         if (colNumber === 2) {
-          cell.font = { bold: true, color: { argb: 'FF0F172A' } };
+          var fontColor = 'FF0F172A';
+          if (idx >= 5) {
+            if (r[3] === 'Up') fontColor = 'FF059669';
+            else if (r[3] === 'Down') fontColor = 'FFDC2626';
+          }
+          cell.font = { bold: true, color: { argb: fontColor } };
           cell.alignment = { horizontal: 'right' };
         }
       });
@@ -379,6 +468,25 @@ function getISTTimeHHMM(dateStr) {
   var d = new Date(dateStr);
   var ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(11, 16);
+}
+
+function shiftDateStrClient(dateStr, deltaDays) {
+  var parts = dateStr.split('-').map(Number);
+  var utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + (deltaDays * 24 * 60 * 60 * 1000);
+  return new Date(utc).toISOString().slice(0, 10);
+}
+
+function calcGrowthClient(currentVal, prevVal) {
+  if (prevVal === 0) {
+    if (currentVal === 0) return { label: '0.0%', status: 'Flat' };
+    return { label: 'N/A', status: 'New' };
+  }
+  var pct = ((currentVal - prevVal) / prevVal) * 100;
+  var sign = pct > 0 ? '+' : '';
+  return {
+    label: sign + pct.toFixed(1) + '%',
+    status: pct > 0 ? 'Up' : (pct < 0 ? 'Down' : 'Flat')
+  };
 }
 
 function getLocalEntries() {
@@ -624,6 +732,63 @@ function renderLedgerRows(entries) {
   document.getElementById('stat-upt').textContent = String(upt);
 }
 
+function applyGrowthStat(elId, obj) {
+  var el = document.getElementById(elId);
+  if (!el) return;
+  el.textContent = obj.label;
+  if (obj.status === 'Up') el.style.color = '#10b981';
+  else if (obj.status === 'Down') el.style.color = '#ef4444';
+  else el.style.color = '#94a3b8';
+}
+
+function loadGrowth() {
+  var dateVal = document.getElementById('filter-date').value;
+  var fromTime = document.getElementById('filter-from-time').value;
+  var toTime = document.getElementById('filter-to-time').value;
+  var anchorDate = dateVal || getTodayIST();
+
+  fetch('/api/ledger/growth' + buildFilterQuery())
+    .then(function(res) {
+      if (!res.ok) throw new Error('Growth fetch failed');
+      return res.json();
+    })
+    .then(function(data) {
+      applyGrowthStat('stat-growth-sdlw', data.sameDayLastWeek);
+      applyGrowthStat('stat-growth-lw', data.lastWeek);
+      applyGrowthStat('stat-growth-lm', data.lastMonth);
+    })
+    .catch(function() {
+      var local = getLocalEntries().filter(function(e) {
+        var hhmm = getISTTimeHHMM(e.createdAt);
+        if (fromTime && hhmm < fromTime) return false;
+        if (toTime && hhmm > toTime) return false;
+        return true;
+      });
+      var sdlwDate = shiftDateStrClient(anchorDate, -7);
+      var curW = shiftDateStrClient(anchorDate, -6);
+      var prevWS = shiftDateStrClient(anchorDate, -13);
+      var prevWE = shiftDateStrClient(anchorDate, -7);
+      var curM = shiftDateStrClient(anchorDate, -29);
+      var prevMS = shiftDateStrClient(anchorDate, -59);
+      var prevME = shiftDateStrClient(anchorDate, -30);
+
+      var cD = 0, pD = 0, cW = 0, pW = 0, cM = 0, pM = 0;
+      local.forEach(function(e) {
+        var d = e.dateStr;
+        var a = Number(e.totalAmount || 0);
+        if (d === anchorDate) cD += a;
+        if (d === sdlwDate) pD += a;
+        if (d >= curW && d <= anchorDate) cW += a;
+        if (d >= prevWS && d <= prevWE) pW += a;
+        if (d >= curM && d <= anchorDate) cM += a;
+        if (d >= prevMS && d <= prevME) pM += a;
+      });
+      applyGrowthStat('stat-growth-sdlw', calcGrowthClient(cD, pD));
+      applyGrowthStat('stat-growth-lw', calcGrowthClient(cW, pW));
+      applyGrowthStat('stat-growth-lm', calcGrowthClient(cM, pM));
+    });
+}
+
 function buildFilterQuery() {
   var params = [];
   var dateVal = document.getElementById('filter-date').value;
@@ -667,6 +832,8 @@ function loadLedger() {
     .catch(function() {
       renderLedgerRows(localEntries);
     });
+
+  loadGrowth();
 }
 
 function exportExcel() {
@@ -1219,6 +1386,18 @@ app.get('/', function(req, res) {
           <div class="stat-box">
             <div class="stat-label">UPT</div>
             <div class="stat-value" id="stat-upt">0.00</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">vs Same Day Last Wk</div>
+            <div class="stat-value" id="stat-growth-sdlw">0.0%</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">vs Last Week (7d)</div>
+            <div class="stat-value" id="stat-growth-lw">0.0%</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">vs Last Month (30d)</div>
+            <div class="stat-value" id="stat-growth-lm">0.0%</div>
           </div>
         </div>
       </div>
