@@ -349,7 +349,7 @@ app.get('/app.js', function(req, res) {
   res.type('application/javascript');
   res.send(`
 var MENU_ITEMS = [
-  { id: 'chai-5', name: 'Chai', price: 5 },
+  { id: 'chai-6', name: 'Chai', price: 6 },
   { id: 'chai-10', name: 'Chai', price: 10 },
   { id: 'chai-12', name: 'Chai', price: 12 },
   { id: 'chai-15', name: 'Chai', price: 15 },
