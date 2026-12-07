@@ -349,19 +349,19 @@ app.get('/app.js', function(req, res) {
   res.type('application/javascript');
   res.send(`
 var MENU_ITEMS = [
-  { id: 'chai-6', name: 'Chai', price: 6 },
-  { id: 'chai-10', name: 'Chai', price: 10 },
-  { id: 'chai-12', name: 'Chai', price: 12 },
-  { id: 'chai-15', name: 'Chai', price: 15 },
-  { id: 'chai-18', name: 'Chai', price: 18 },
-  { id: 'momo-10', name: 'Momo', price: 10 },
-  { id: 'momo-20', name: 'Momo', price: 20 },
-  { id: 'momo-30', name: 'Momo', price: 30 },
-  { id: 'momo-40', name: 'Momo', price: 40 },
-  { id: 'momo-45', name: 'Momo', price: 45 },
-  { id: 'momo-50', name: 'Momo', price: 50 },
+  { id: 'chai-6', name: 'Cutting Chai', price: 6 },
+  { id: 'chai-10', name: 'Full Chai', price: 10 },
+  { id: 'chai-12', name: 'Full Chai', price: 12 },
+  { id: 'chai-15', name: 'Extra Chai', price: 15 },
+  { id: 'chai-18', name: 'Kullhad Chai', price: 18 },
+  { id: 'momo-10', name: 'Momo ²pcs', price: 10 },
+  { id: 'momo-20', name: 'Momo ³pcs', price: 20 },
+  { id: 'momo-30', name: 'Veg.Momo', price: 30 },
+  { id: 'momo-40', name: 'Veg.Momo fry', price: 40 },
+  { id: 'momo-45', name: 'Paneer.Momo', price: 45 },
+  { id: 'momo-50', name: 'Paneer.Momo fry', price: 50 },
   { id: 'cookie-5', name: 'Cookie', price: 5 },
-  { id: 'bun-30', name: 'Bun', price: 30 },
+  { id: 'bun-30', name: 'Bun Makkhan', price: 30 },
   { id: 'cigarette-10', name: 'Cigarette', price: 10 },
   { id: 'cigarette-15', name: 'Cigarette', price: 15 }
 ];
