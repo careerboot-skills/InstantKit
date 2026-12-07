@@ -1,14 +1,14 @@
 {
-  "name": "cafe-daily-ledger",
+  "name": "cafe-daedger",
   "version": "1.1.0",
-  "description": "Mobile-first POS and Daily Sales Ledger with Time Analysis, KPIs, and Excel Export",
+  "description": "Mobile-first POS and Dailme Analysis, KPIs, and Excel Export",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
     "exceljs": "^4.4.0",
-    "express": "^4.19.2",
+    "express": "^4.12",
     "mongoose": "^8.5.1"
   }
 }
