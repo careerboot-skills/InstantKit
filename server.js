@@ -12,7 +12,7 @@ const MENU_ITEMS = [
   { id: 'full chai-12', name: 'Full Chai', price: 12 },
   { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
   { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
-  { id: 'momo ²pcs-12', name: 'Momo ²pcs', price: 12 },
+  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
   { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
   { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
   { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
@@ -29,13 +29,11 @@ function resolveMenuItemName(rawName, rawPrice) {
   var price = Number(rawPrice);
   var lower = name.toLowerCase();
 
-  // 1. Exact case-insensitive name + price match
   var exact = MENU_ITEMS.find(function(m) {
     return m.name.toLowerCase() === lower && Number(m.price) === price;
   });
   if (exact) return exact.name;
 
-  // 2. Price + category hint for legacy shortened names (e.g., "Chai", "Momo", "Bun")
   if (lower.indexOf('chai') !== -1) {
     var chaiMatch = MENU_ITEMS.find(function(m) {
       return m.name.toLowerCase().indexOf('chai') !== -1 && Number(m.price) === price;
@@ -68,7 +66,6 @@ function resolveMenuItemName(rawName, rawPrice) {
     return 'Cookie';
   }
 
-  // 3. Fallback to exact name match regardless of price
   var nameOnly = MENU_ITEMS.find(function(m) {
     return m.name.toLowerCase() === lower;
   });
@@ -93,6 +90,7 @@ const ledgerEntrySchema = new mongoose.Schema({
       name: { type: String, required: true },
       price: { type: Number, required: true },
       qty: { type: Number, required: true },
+      markdown: { type: Number, default: 0 },
       subtotal: { type: Number, required: true }
     }
   ],
@@ -194,15 +192,19 @@ app.post('/api/ledger', async function(req, res) {
     var totalAmount = 0;
     var totalQty = 0;
     var formattedItems = items.map(function(item) {
-      var price = Number(item.price);
-      var qty = Number(item.qty);
-      var subtotal = price * qty;
+      var price = Number(item.price) || 0;
+      var qty = Number(item.qty) || 0;
+      var gross = price * qty;
+      var rawMarkdown = Number(item.markdown) || 0;
+      var markdown = Math.max(0, Math.min(gross, rawMarkdown));
+      var subtotal = Math.max(0, gross - markdown);
       totalAmount += subtotal;
       totalQty += qty;
       return {
         name: resolveMenuItemName(item.name, price),
         price: price,
         qty: qty,
+        markdown: markdown,
         subtotal: subtotal
       };
     });
@@ -233,7 +235,8 @@ app.get('/api/ledger', async function(req, res) {
       return Object.assign({}, entry, {
         items: (entry.items || []).map(function(i) {
           return Object.assign({}, i, {
-            name: resolveMenuItemName(i.name, i.price)
+            name: resolveMenuItemName(i.name, i.price),
+            markdown: Number(i.markdown || 0)
           });
         })
       });
@@ -291,6 +294,7 @@ app.get('/api/ledger/export', async function(req, res) {
     var totalBills = entries.length;
     var totalQty = 0;
     var totalRevenue = 0;
+    var totalMarkdown = 0;
     var itemMap = {};
 
     entries.forEach(function(entry) {
@@ -298,13 +302,19 @@ app.get('/api/ledger/export', async function(req, res) {
       totalRevenue += Number(entry.totalAmount || 0);
       (entry.items || []).forEach(function(i) {
         var exactName = resolveMenuItemName(i.name, i.price);
-        var priceNum = Number(i.price);
+        var priceNum = Number(i.price) || 0;
+        var qtyNum = Number(i.qty) || 0;
+        var mdNum = Number(i.markdown) || 0;
+        var subNum = typeof i.subtotal === 'number' ? Number(i.subtotal) : Math.max(0, (priceNum * qtyNum) - mdNum);
+        totalMarkdown += mdNum;
+
         var key = exactName + ' (₹' + priceNum + ')';
         if (!itemMap[key]) {
-          itemMap[key] = { name: exactName, price: priceNum, qty: 0, revenue: 0 };
+          itemMap[key] = { name: exactName, price: priceNum, qty: 0, markdown: 0, revenue: 0 };
         }
-        itemMap[key].qty += Number(i.qty || 0);
-        itemMap[key].revenue += Number(i.subtotal || 0);
+        itemMap[key].qty += qtyNum;
+        itemMap[key].markdown += mdNum;
+        itemMap[key].revenue += subNum;
       });
     });
 
@@ -355,7 +365,8 @@ app.get('/api/ledger/export', async function(req, res) {
     var kpiRows = [
       ['Total Bills (Entries)', totalBills, 'Completed transactions', 'Active'],
       ['Total Items Sold (Units)', totalQty, 'Sum of all quantities', 'Volume'],
-      ['Total Revenue (₹)', totalRevenue, 'Gross sales', 'INR'],
+      ['Total Markdown (₹)', totalMarkdown, 'Manual item discounts', 'Discount'],
+      ['Total Revenue (₹)', totalRevenue, 'Net sales after markdown', 'INR'],
       ['ABV (Avg Bill Value ₹)', abv, 'Revenue / Bills', 'Higher is better'],
       ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric'],
       ['Growth vs Same Day Last Week', growth.sameDayLastWeek.label, anchorDate + ' vs 7 days ago', growth.sameDayLastWeek.status],
@@ -371,7 +382,7 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
         if (colNumber === 2) {
           var fontColor = 'FF0F172A';
-          if (idx >= 5) {
+          if (idx >= 6) {
             if (r[3] === 'Up') fontColor = 'FF059669';
             else if (r[3] === 'Down') fontColor = 'FFDC2626';
           }
@@ -434,7 +445,7 @@ app.get('/api/ledger/export', async function(req, res) {
     ledgerSheet.columns = [
       { header: 'Date (IST)', key: 'date', width: 14 },
       { header: 'Time (IST)', key: 'time', width: 14 },
-      { header: 'Sold Items', key: 'items', width: 48 },
+      { header: 'Sold Items', key: 'items', width: 52 },
       { header: 'Total Qty', key: 'qty', width: 14 },
       { header: 'Total Amount (₹)', key: 'amount', width: 18 }
     ];
@@ -457,7 +468,9 @@ app.get('/api/ledger/export', async function(req, res) {
       });
       var itemsText = (entry.items || []).map(function(i) {
         var exactName = resolveMenuItemName(i.name, i.price);
-        return exactName + ' ₹' + i.price + ' x ' + i.qty;
+        var md = Number(i.markdown || 0);
+        var mdText = md > 0 ? ' (-₹' + md + ' MD)' : '';
+        return exactName + ' ₹' + i.price + ' x ' + i.qty + mdText;
       }).join(', ');
 
       var row = ledgerSheet.addRow({
@@ -525,7 +538,7 @@ var MENU_ITEMS = [
   { id: 'full chai-12', name: 'Full Chai', price: 12 },
   { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
   { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
-  { id: 'momo ²pcs-12', name: 'Momo ²pcs', price: 12 },
+  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
   { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
   { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
   { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
@@ -539,6 +552,12 @@ var MENU_ITEMS = [
 
 var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var cart = {};
+
+function getItemSubtotal(item) {
+  var gross = Number(item.price || 0) * Number(item.qty || 0);
+  var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
+  return Math.max(0, gross - md);
+}
 
 function getTodayIST() {
   var now = new Date();
@@ -585,15 +604,18 @@ function saveLocalEntry(items) {
   var totalAmount = 0;
   var totalQty = 0;
   var formattedItems = items.map(function(item) {
-    var price = Number(item.price);
-    var qty = Number(item.qty);
-    var subtotal = price * qty;
+    var price = Number(item.price) || 0;
+    var qty = Number(item.qty) || 0;
+    var gross = price * qty;
+    var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
+    var subtotal = Math.max(0, gross - md);
     totalAmount += subtotal;
     totalQty += qty;
     return {
       name: String(item.name),
       price: price,
       qty: qty,
+      markdown: md,
       subtotal: subtotal
     };
   });
@@ -646,7 +668,8 @@ function addToCart(item) {
       id: item.id,
       name: item.name,
       price: item.price,
-      qty: 1
+      qty: 1,
+      markdown: 0
     };
   }
   renderCart();
@@ -657,8 +680,36 @@ function updateQty(id, delta) {
   cart[id].qty += delta;
   if (cart[id].qty <= 0) {
     delete cart[id];
+  } else {
+    var gross = cart[id].price * cart[id].qty;
+    if (cart[id].markdown > gross) {
+      cart[id].markdown = gross;
+    }
   }
   renderCart();
+}
+
+function promptMarkdown(id) {
+  var item = cart[id];
+  if (!item) return;
+  var gross = item.price * item.qty;
+  var currentMd = Number(item.markdown || 0);
+  var input = prompt(
+    'Manual Markdown (₹) for ' + item.name + ' (Max ₹' + gross + ', enter 0 to clear):',
+    String(currentMd)
+  );
+  if (input === null) return;
+
+  var parsed = parseFloat(input);
+  if (isNaN(parsed) || parsed < 0) {
+    showToast('Enter a valid non-negative amount');
+    return;
+  }
+
+  var clamped = Math.min(gross, Math.round(parsed * 100) / 100);
+  item.markdown = clamped;
+  renderCart();
+  showToast(clamped > 0 ? ('Markdown ₹' + clamped + ' applied') : 'Markdown cleared');
 }
 
 function clearCart() {
@@ -685,15 +736,24 @@ function renderCart() {
 
   keys.forEach(function(k) {
     var item = cart[k];
-    var sub = item.price * item.qty;
+    var gross = item.price * item.qty;
+    var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
+    var sub = Math.max(0, gross - md);
     totalQty += item.qty;
     totalAmount += sub;
+
+    var subText = md > 0
+      ? ('Subtotal: ₹' + sub + ' <span class="md-tag">(-₹' + md + ' MD)</span>')
+      : ('Subtotal: ₹' + sub);
 
     html += '<div class="cart-row">' +
       '<div class="cart-row-info">' +
         '<span class="cart-row-title">' + item.name + ' ₹' + item.price + '</span>' +
-        '<span class="cart-row-sub">Subtotal: ₹' + sub + '</span>' +
+        '<span class="cart-row-sub">' + subText + '</span>' +
       '</div>' +
+      '<button type="button" class="md-btn ' + (md > 0 ? 'has-md' : '') + '" data-action="md" data-id="' + item.id + '" title="Manual Markdown">' +
+        (md > 0 ? ('MD -₹' + md) : 'MD') +
+      '</button>' +
       '<div class="qty-controls">' +
         '<button type="button" class="qty-btn" data-action="dec" data-id="' + item.id + '">-</button>' +
         '<span class="qty-val">' + item.qty + '</span>' +
@@ -712,7 +772,18 @@ function saveToLedger() {
   var keys = Object.keys(cart);
   if (keys.length === 0) return;
 
-  var items = keys.map(function(k) { return cart[k]; });
+  var items = keys.map(function(k) {
+    var it = cart[k];
+    return {
+      id: it.id,
+      name: it.name,
+      price: it.price,
+      qty: it.qty,
+      markdown: Number(it.markdown || 0),
+      subtotal: getItemSubtotal(it)
+    };
+  });
+
   var saveBtn = document.getElementById('save-btn');
   saveBtn.disabled = true;
   saveBtn.textContent = 'Saving...';
@@ -790,7 +861,9 @@ function renderLedgerRows(entries) {
       });
 
       var pills = (entry.items || []).map(function(i) {
-        return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + ' = ₹' + i.subtotal + '</span>';
+        var md = Number(i.markdown || 0);
+        var mdBadge = md > 0 ? (' <strong style="color:#fbbf24;">(-₹' + md + ' MD)</strong>') : '';
+        return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + mdBadge + ' = ₹' + i.subtotal + '</span>';
       }).join('');
 
       return '<tr>' +
@@ -947,6 +1020,12 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('export-excel-btn').addEventListener('click', exportExcel);
 
   document.getElementById('cart-items').addEventListener('click', function(e) {
+    var mdBtn = e.target.closest('.md-btn');
+    if (mdBtn) {
+      promptMarkdown(mdBtn.getAttribute('data-id'));
+      return;
+    }
+
     var btn = e.target.closest('.qty-btn');
     if (!btn) return;
     var id = btn.getAttribute('data-id');
@@ -1173,8 +1252,9 @@ app.get('/', function(req, res) {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       background: var(--bg);
-      padding: 10px 12px;
+      padding: 10px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
     }
@@ -1182,22 +1262,56 @@ app.get('/', function(req, res) {
     .cart-row-info {
       display: flex;
       flex-direction: column;
+      flex: 1;
+      min-width: 0;
     }
 
     .cart-row-title {
       font-weight: 600;
-      font-size: 0.95rem;
+      font-size: 0.92rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .cart-row-sub {
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       color: var(--text-muted);
+    }
+
+    .md-tag {
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .md-btn {
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
+      color: var(--accent);
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .md-btn.has-md {
+      background: var(--accent);
+      color: #000;
+      border-color: var(--accent);
+    }
+
+    .md-btn:active {
+      transform: scale(0.95);
     }
 
     .qty-controls {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .qty-btn {
@@ -1215,7 +1329,7 @@ app.get('/', function(req, res) {
     }
 
     .qty-val {
-      min-width: 20px;
+      min-width: 18px;
       text-align: center;
       font-weight: 600;
     }
