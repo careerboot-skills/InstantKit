@@ -552,6 +552,7 @@ var MENU_ITEMS = [
 
 var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var cart = {};
+var activeMdItemId = null;
 
 function getItemSubtotal(item) {
   var gross = Number(item.price || 0) * Number(item.qty || 0);
@@ -689,25 +690,46 @@ function updateQty(id, delta) {
   renderCart();
 }
 
-function promptMarkdown(id) {
+function openMdModal(id) {
   var item = cart[id];
   if (!item) return;
-  var gross = item.price * item.qty;
-  var currentMd = Number(item.markdown || 0);
-  var input = prompt(
-    'Manual Markdown (₹) for ' + item.name + ' (Max ₹' + gross + ', enter 0 to clear):',
-    String(currentMd)
-  );
-  if (input === null) return;
+  activeMdItemId = id;
 
-  var parsed = parseFloat(input);
-  if (isNaN(parsed) || parsed < 0) {
-    showToast('Enter a valid non-negative amount');
+  var gross = item.price * item.qty;
+  var curMd = Number(item.markdown || 0);
+
+  document.getElementById('md-modal-title').textContent = 'Markdown: ' + item.name + ' ₹' + item.price;
+  document.getElementById('md-modal-meta').textContent =
+    'Gross: ₹' + gross + ' | Current MD: ₹' + curMd + ' | Tap 1–10 to apply';
+
+  var numBtns = document.querySelectorAll('.md-num-btn');
+  numBtns.forEach(function(btn) {
+    var val = Number(btn.getAttribute('data-val'));
+    btn.classList.toggle('selected', val === curMd);
+    btn.disabled = val > gross;
+  });
+
+  document.getElementById('md-modal-backdrop').classList.add('open');
+}
+
+function closeMdModal() {
+  activeMdItemId = null;
+  document.getElementById('md-modal-backdrop').classList.remove('open');
+}
+
+function applyMarkdownValue(val) {
+  var id = activeMdItemId;
+  if (!id || !cart[id]) {
+    closeMdModal();
     return;
   }
+  var item = cart[id];
+  var gross = item.price * item.qty;
+  var num = Math.max(0, Number(val) || 0);
+  var clamped = Math.min(gross, num);
 
-  var clamped = Math.min(gross, Math.round(parsed * 100) / 100);
   item.markdown = clamped;
+  closeMdModal();
   renderCart();
   showToast(clamped > 0 ? ('Markdown ₹' + clamped + ' applied') : 'Markdown cleared');
 }
@@ -1019,10 +1041,27 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('reset-date-btn').addEventListener('click', resetFilters);
   document.getElementById('export-excel-btn').addEventListener('click', exportExcel);
 
+  document.querySelectorAll('.md-num-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      if (btn.disabled) return;
+      applyMarkdownValue(Number(btn.getAttribute('data-val')));
+    });
+  });
+
+  document.getElementById('md-clear-btn').addEventListener('click', function() {
+    applyMarkdownValue(0);
+  });
+
+  document.getElementById('md-close-btn').addEventListener('click', closeMdModal);
+
+  document.getElementById('md-modal-backdrop').addEventListener('click', function(e) {
+    if (e.target === this) closeMdModal();
+  });
+
   document.getElementById('cart-items').addEventListener('click', function(e) {
     var mdBtn = e.target.closest('.md-btn');
     if (mdBtn) {
-      promptMarkdown(mdBtn.getAttribute('data-id'));
+      openMdModal(mdBtn.getAttribute('data-id'));
       return;
     }
 
@@ -1361,6 +1400,112 @@ app.get('/', function(req, res) {
       cursor: not-allowed;
     }
 
+    /* On-Screen Markdown Number Keypad Modal */
+    .md-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 200;
+    }
+
+    .md-modal-backdrop.open {
+      display: flex;
+    }
+
+    .md-modal-card {
+      width: 100%;
+      max-width: 340px;
+      background: var(--surface);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .md-modal-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 4px;
+    }
+
+    .md-modal-meta {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
+    .md-keypad-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .md-num-btn {
+      height: 48px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .md-num-btn:active:not(:disabled) {
+      transform: scale(0.94);
+      background: var(--accent);
+      color: #000;
+    }
+
+    .md-num-btn.selected {
+      background: var(--accent);
+      color: #000;
+      border-color: var(--accent);
+    }
+
+    .md-num-btn:disabled {
+      opacity: 0.25;
+      cursor: not-allowed;
+    }
+
+    .md-modal-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .md-clear-btn {
+      padding: 10px;
+      border-radius: 9px;
+      border: 1px solid var(--danger);
+      background: rgba(239, 68, 68, 0.12);
+      color: #fca5a5;
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
+    .md-close-btn {
+      padding: 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-light);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+
     .ledger-controls {
       display: flex;
       flex-direction: column;
@@ -1508,7 +1653,7 @@ app.get('/', function(req, res) {
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.25s;
-      z-index: 100;
+      z-index: 300;
     }
 
     .toast.show {
@@ -1616,6 +1761,29 @@ app.get('/', function(req, res) {
       </div>
     </section>
   </main>
+
+  <div class="md-modal-backdrop" id="md-modal-backdrop">
+    <div class="md-modal-card">
+      <div class="md-modal-title" id="md-modal-title">Markdown</div>
+      <div class="md-modal-meta" id="md-modal-meta">Tap 1–10 to apply</div>
+      <div class="md-keypad-grid">
+        <button type="button" class="md-num-btn" data-val="1">1</button>
+        <button type="button" class="md-num-btn" data-val="2">2</button>
+        <button type="button" class="md-num-btn" data-val="3">3</button>
+        <button type="button" class="md-num-btn" data-val="4">4</button>
+        <button type="button" class="md-num-btn" data-val="5">5</button>
+        <button type="button" class="md-num-btn" data-val="6">6</button>
+        <button type="button" class="md-num-btn" data-val="7">7</button>
+        <button type="button" class="md-num-btn" data-val="8">8</button>
+        <button type="button" class="md-num-btn" data-val="9">9</button>
+        <button type="button" class="md-num-btn" data-val="10">10</button>
+      </div>
+      <div class="md-modal-actions">
+        <button type="button" class="md-clear-btn" id="md-clear-btn">Clear MD</button>
+        <button type="button" class="md-close-btn" id="md-close-btn">Cancel</button>
+      </div>
+    </div>
+  </div>
 
   <div class="toast" id="toast">Saved to Ledger!</div>
 
