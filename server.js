@@ -116,6 +116,17 @@ function shiftDateStr(dateStr, deltaDays) {
   return new Date(utc).toISOString().slice(0, 10);
 }
 
+// Returns { start, end } for the Monday-to-Sunday week containing dateStr
+function getMonSunWeekRange(dateStr) {
+  var parts = dateStr.split('-').map(Number);
+  var utcDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  var dayOfWeek = utcDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
+  var daysSinceMonday = (dayOfWeek + 6) % 7;
+  var start = shiftDateStr(dateStr, -daysSinceMonday);
+  var end = shiftDateStr(start, 6);
+  return { start: start, end: end };
+}
+
 function filterByTimePeriod(entries, fromTime, toTime) {
   if (!fromTime && !toTime) return entries;
   return entries.filter(function(entry) {
@@ -145,9 +156,9 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
   var filteredSales = filterByTimePeriod(salesEntries, fromTime, toTime);
 
   var sameDayPrevStr = shiftDateStr(anchorDateStr, -7);
-  var curWeekStart = shiftDateStr(anchorDateStr, -6);
-  var prevWeekStart = shiftDateStr(anchorDateStr, -13);
-  var prevWeekEnd = shiftDateStr(anchorDateStr, -7);
+  var monSunWeek = getMonSunWeekRange(anchorDateStr);
+  var prevMonSunStart = shiftDateStr(monSunWeek.start, -7);
+  var prevMonSunEnd = shiftDateStr(monSunWeek.end, -7);
   var curMonthStart = shiftDateStr(anchorDateStr, -29);
   var prevMonthStart = shiftDateStr(anchorDateStr, -59);
   var prevMonthEnd = shiftDateStr(anchorDateStr, -30);
@@ -164,8 +175,8 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
     var amt = Number(e.totalAmount || 0);
     if (d === anchorDateStr) curDayRev += amt;
     if (d === sameDayPrevStr) prevSameDayRev += amt;
-    if (d >= curWeekStart && d <= anchorDateStr) curWeekRev += amt;
-    if (d >= prevWeekStart && d <= prevWeekEnd) prevWeekRev += amt;
+    if (d >= monSunWeek.start && d <= monSunWeek.end) curWeekRev += amt;
+    if (d >= prevMonSunStart && d <= prevMonSunEnd) prevWeekRev += amt;
     if (d >= curMonthStart && d <= anchorDateStr) curMonthRev += amt;
     if (d >= prevMonthStart && d <= prevMonthEnd) prevMonthRev += amt;
   });
@@ -178,12 +189,13 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
     var d = p.dateStr;
     var amt = Number(p.amount || 0);
     if (d === anchorDateStr) curDayPur += amt;
-    if (d >= curWeekStart && d <= anchorDateStr) curWeekPur += amt;
+    if (d >= monSunWeek.start && d <= monSunWeek.end) curWeekPur += amt;
     if (d >= curMonthStart && d <= anchorDateStr) curMonthPur += amt;
   });
 
   return {
     anchorDate: anchorDateStr,
+    weekRange: monSunWeek,
     sameDayLastWeek: calcGrowth(curDayRev, prevSameDayRev),
     lastWeek: calcGrowth(curWeekRev, prevWeekRev),
     lastMonth: calcGrowth(curMonthRev, prevMonthRev),
@@ -194,6 +206,8 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
         netProfit: curDayRev - curDayPur
       },
       weekly: {
+        start: monSunWeek.start,
+        end: monSunWeek.end,
         sales: curWeekRev,
         purchases: curWeekPur,
         netProfit: curWeekRev - curWeekPur
@@ -358,7 +372,7 @@ app.delete('/api/ledger/:id', async function(req, res) {
   }
 });
 
-// Export Colourful Excel with Profit, Growth & Purchases
+// Export Colourful Excel with Mon-Sun Weekly Profit, Growth & Purchases
 app.get('/api/ledger/export', async function(req, res) {
   try {
     var filter = {};
@@ -434,7 +448,7 @@ app.get('/api/ledger/export', async function(req, res) {
     summarySheet.columns = [
       { width: 32 },
       { width: 20 },
-      { width: 30 },
+      { width: 36 },
       { width: 22 }
     ];
 
@@ -473,12 +487,12 @@ app.get('/api/ledger/export', async function(req, res) {
       ['Total Raw Purchases (₹)', totalPurchaseCost, 'Raw materials for menu items', 'Cost'],
       ['Filtered Net Profit (₹)', periodProfit, 'Filtered Sales - Filtered Purchases', periodProfit >= 0 ? 'Profit' : 'Loss'],
       ['Daily Profit (₹)', analytics.profit.daily.netProfit, anchorDate + ': Sales ₹' + analytics.profit.daily.sales + ' - Raw ₹' + analytics.profit.daily.purchases, analytics.profit.daily.netProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Weekly Profit - 7d (₹)', analytics.profit.weekly.netProfit, '7d Sales ₹' + analytics.profit.weekly.sales + ' - 7d Raw ₹' + analytics.profit.weekly.purchases, analytics.profit.weekly.netProfit >= 0 ? 'Profit' : 'Loss'],
+      ['Weekly Profit - Mon-Sun (₹)', analytics.profit.weekly.netProfit, 'Mon-Sun (' + analytics.profit.weekly.start + ' to ' + analytics.profit.weekly.end + '): Sales ₹' + analytics.profit.weekly.sales + ' - Raw ₹' + analytics.profit.weekly.purchases, analytics.profit.weekly.netProfit >= 0 ? 'Profit' : 'Loss'],
       ['Monthly Profit - 30d (₹)', analytics.profit.monthly.netProfit, '30d Sales ₹' + analytics.profit.monthly.sales + ' - 30d Raw ₹' + analytics.profit.monthly.purchases, analytics.profit.monthly.netProfit >= 0 ? 'Profit' : 'Loss'],
       ['ABV (Avg Bill Value ₹)', abv, 'Revenue / Bills', 'Higher is better'],
       ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric'],
       ['Growth vs Same Day Last Week', analytics.sameDayLastWeek.label, anchorDate + ' vs 7 days ago', analytics.sameDayLastWeek.status],
-      ['Growth vs Last Week (7-Day)', analytics.lastWeek.label, 'Last 7d vs prior 7d', analytics.lastWeek.status],
+      ['Growth vs Last Week (Mon-Sun)', analytics.lastWeek.label, 'Current Mon-Sun vs prior Mon-Sun', analytics.lastWeek.status],
       ['Growth vs Last Month (30-Day)', analytics.lastMonth.label, 'Last 30d vs prior 30d', analytics.lastMonth.status]
     ];
 
@@ -741,6 +755,16 @@ function shiftDateStrClient(dateStr, deltaDays) {
   var parts = dateStr.split('-').map(Number);
   var utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + (deltaDays * 24 * 60 * 60 * 1000);
   return new Date(utc).toISOString().slice(0, 10);
+}
+
+function getMonSunWeekRangeClient(dateStr) {
+  var parts = dateStr.split('-').map(Number);
+  var utcDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  var dayOfWeek = utcDate.getUTCDay();
+  var daysSinceMonday = (dayOfWeek + 6) % 7;
+  var start = shiftDateStrClient(dateStr, -daysSinceMonday);
+  var end = shiftDateStrClient(start, 6);
+  return { start: start, end: end };
 }
 
 function calcGrowthClient(currentVal, prevVal) {
@@ -1132,6 +1156,7 @@ function loadGrowthAndProfit(combinedSales) {
   var fromTime = document.getElementById('filter-from-time').value;
   var toTime = document.getElementById('filter-to-time').value;
   var anchorDate = dateVal || getTodayIST();
+  var monSunWeek = getMonSunWeekRangeClient(anchorDate);
 
   fetch('/api/ledger/growth' + buildFilterQuery())
     .then(function(res) {
@@ -1151,7 +1176,6 @@ function loadGrowthAndProfit(combinedSales) {
       });
       var localPur = getLocalPurchases();
 
-      var curW = shiftDateStrClient(anchorDate, -6);
       var curM = shiftDateStrClient(anchorDate, -29);
 
       var addLocalSalesD = 0, addLocalSalesW = 0, addLocalSalesM = 0;
@@ -1159,7 +1183,7 @@ function loadGrowthAndProfit(combinedSales) {
         var d = e.dateStr;
         var a = Number(e.totalAmount || 0);
         if (d === anchorDate) addLocalSalesD += a;
-        if (d >= curW && d <= anchorDate) addLocalSalesW += a;
+        if (d >= monSunWeek.start && d <= monSunWeek.end) addLocalSalesW += a;
         if (d >= curM && d <= anchorDate) addLocalSalesM += a;
       });
 
@@ -1168,7 +1192,7 @@ function loadGrowthAndProfit(combinedSales) {
         var d = p.dateStr;
         var a = Number(p.amount || 0);
         if (d === anchorDate) addLocalPurD += a;
-        if (d >= curW && d <= anchorDate) addLocalPurW += a;
+        if (d >= monSunWeek.start && d <= monSunWeek.end) addLocalPurW += a;
         if (d >= curM && d <= anchorDate) addLocalPurM += a;
       });
 
@@ -1184,9 +1208,8 @@ function loadGrowthAndProfit(combinedSales) {
       var salesList = combinedSales || getLocalEntries();
       var purList = getLocalPurchases();
       var sdlwDate = shiftDateStrClient(anchorDate, -7);
-      var curW = shiftDateStrClient(anchorDate, -6);
-      var prevWS = shiftDateStrClient(anchorDate, -13);
-      var prevWE = shiftDateStrClient(anchorDate, -7);
+      var prevWS = shiftDateStrClient(monSunWeek.start, -7);
+      var prevWE = shiftDateStrClient(monSunWeek.end, -7);
       var curM = shiftDateStrClient(anchorDate, -29);
       var prevMS = shiftDateStrClient(anchorDate, -59);
       var prevME = shiftDateStrClient(anchorDate, -30);
@@ -1200,7 +1223,7 @@ function loadGrowthAndProfit(combinedSales) {
         var a = Number(e.totalAmount || 0);
         if (d === anchorDate) cD += a;
         if (d === sdlwDate) pD += a;
-        if (d >= curW && d <= anchorDate) cW += a;
+        if (d >= monSunWeek.start && d <= monSunWeek.end) cW += a;
         if (d >= prevWS && d <= prevWE) pW += a;
         if (d >= curM && d <= anchorDate) cM += a;
         if (d >= prevMS && d <= prevME) pM += a;
@@ -1211,7 +1234,7 @@ function loadGrowthAndProfit(combinedSales) {
         var d = p.dateStr;
         var a = Number(p.amount || 0);
         if (d === anchorDate) purD += a;
-        if (d >= curW && d <= anchorDate) purW += a;
+        if (d >= monSunWeek.start && d <= monSunWeek.end) purW += a;
         if (d >= curM && d <= anchorDate) purM += a;
       });
 
@@ -2209,7 +2232,7 @@ app.get('/', function(req, res) {
             <div class="stat-value" id="stat-profit-daily">₹0</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Weekly Profit (7d)</div>
+            <div class="stat-label">Weekly Profit (Mon–Sun)</div>
             <div class="stat-value" id="stat-profit-weekly">₹0</div>
           </div>
           <div class="stat-box">
@@ -2229,7 +2252,7 @@ app.get('/', function(req, res) {
             <div class="stat-value" id="stat-growth-sdlw">0.0%</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">vs Last Week (7d)</div>
+            <div class="stat-label">vs Last Wk (Mon–Sun)</div>
             <div class="stat-value" id="stat-growth-lw">0.0%</div>
           </div>
           <div class="stat-box">
