@@ -1373,7 +1373,46 @@ function loadLedger() {
 }
 
 function exportExcel() {
-  window.location.href = '/api/ledger/export' + buildFilterQuery();
+  var url = '/api/ledger/export' + buildFilterQuery();
+  var btn = document.getElementById('export-excel-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Exporting...';
+  }
+  showToast('Preparing Excel...');
+
+  fetch(url)
+    .then(function(res) {
+      if (!res.ok) {
+        return res.json().catch(function() { return {}; }).then(function(err) {
+          throw new Error(err.error || ('Export failed (' + res.status + ')'));
+        });
+      }
+      return res.blob();
+    })
+    .then(function(blob) {
+      var dateVal = document.getElementById('filter-date').value || 'All';
+      var downloadUrl = window.URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = 'Sales_Ledger_' + dateVal + '.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function() {
+        window.URL.revokeObjectURL(downloadUrl);
+      }, 1000);
+      showToast('Excel downloaded!');
+    })
+    .catch(function(err) {
+      showToast(err.message || 'Excel export failed');
+    })
+    .finally(function() {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Export Excel (.xlsx)';
+      }
+    });
 }
 
 function showToast(msg) {
@@ -1382,7 +1421,7 @@ function showToast(msg) {
   toast.classList.add('show');
   setTimeout(function() {
     toast.classList.remove('show');
-  }, 2000);
+  }, 2400);
 }
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -1936,6 +1975,11 @@ app.get('/', function(req, res) {
       font-weight: 700;
       font-size: 0.88rem;
       cursor: pointer;
+    }
+
+    .export-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
 
     .ledger-stats {
