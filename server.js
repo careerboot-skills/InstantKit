@@ -12,6 +12,12 @@ const MENU_ITEMS = [
   { id: 'full chai-12', name: 'Full Chai', price: 12 },
   { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
   { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
+  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
+  { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
+  { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
+  { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
+  { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45 },
+  { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50 },
   { id: 'cookie-5', name: 'Cookie', price: 5 },
   { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
   { id: 'cigarette-10', name: 'Cigarette', price: 10 },
@@ -33,6 +39,13 @@ function resolveMenuItemName(rawName, rawPrice) {
       return m.name.toLowerCase().indexOf('chai') !== -1 && Number(m.price) === price;
     });
     if (chaiMatch) return chaiMatch.name;
+  }
+
+  if (lower.indexOf('momo') !== -1) {
+    var momoMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase().indexOf('momo') !== -1 && Number(m.price) === price;
+    });
+    if (momoMatch) return momoMatch.name;
   }
 
   if (lower.indexOf('bun') !== -1) {
@@ -722,6 +735,12 @@ var MENU_ITEMS = [
   { id: 'full chai-12', name: 'Full Chai', price: 12 },
   { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
   { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
+  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
+  { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
+  { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
+  { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
+  { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45 },
+  { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50 },
   { id: 'cookie-5', name: 'Cookie', price: 5 },
   { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
   { id: 'cigarette-10', name: 'Cigarette', price: 10 },
