@@ -21,90 +21,10 @@ const MENU_ITEMS = [
   { id: 'cookie-5', name: 'Cookie', price: 5 },
   { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
   { id: 'cigarette-10', name: 'Cigarette', price: 10 },
-  { id: 'cigarette-15', name: 'Cigarette', price: 15 }
+  { id: 'cigarette-15', name: 'Cigarette', price: 15 },
+  { id: 'pani-10', name: 'Pani', price: 10 },
+  { id: 'pani-20', name: 'Pani', price: 20 }
 ];
-
-const CATEGORY_KEYS = {
-  CHAI_SNACKS: 'chai_snacks',
-  MOMO_CIG: 'momo_cig',
-  OTHER: 'other'
-};
-
-const CATEGORY_LABELS = {
-  chai_snacks: 'Chai, Bun Makkhan & Cookie',
-  momo_cig: 'Momo & Cigarette',
-  other: 'Other / General'
-};
-
-function getSalesCategory(itemName) {
-  var lower = String(itemName || '').toLowerCase();
-  if (
-    lower.indexOf('chai') !== -1 ||
-    lower.indexOf('bun') !== -1 ||
-    lower.indexOf('cookie') !== -1
-  ) {
-    return CATEGORY_KEYS.CHAI_SNACKS;
-  }
-  if (
-    lower.indexOf('momo') !== -1 ||
-    lower.indexOf('cigarette') !== -1 ||
-    lower.indexOf('cig') !== -1
-  ) {
-    return CATEGORY_KEYS.MOMO_CIG;
-  }
-  return CATEGORY_KEYS.OTHER;
-}
-
-function getPurchaseCategory(rawName, explicitCategory) {
-  if (
-    explicitCategory === CATEGORY_KEYS.CHAI_SNACKS ||
-    explicitCategory === CATEGORY_KEYS.MOMO_CIG ||
-    explicitCategory === CATEGORY_KEYS.OTHER
-  ) {
-    return explicitCategory;
-  }
-  var lower = String(rawName || '').toLowerCase();
-  if (
-    lower.indexOf('chai') !== -1 ||
-    lower.indexOf('tea') !== -1 ||
-    lower.indexOf('patti') !== -1 ||
-    lower.indexOf('milk') !== -1 ||
-    lower.indexOf('doodh') !== -1 ||
-    lower.indexOf('sugar') !== -1 ||
-    lower.indexOf('cheeni') !== -1 ||
-    lower.indexOf('ginger') !== -1 ||
-    lower.indexOf('adrak') !== -1 ||
-    lower.indexOf('elaichi') !== -1 ||
-    lower.indexOf('laung') !== -1 ||
-    lower.indexOf('kulhad') !== -1 ||
-    lower.indexOf('kullhad') !== -1 ||
-    lower.indexOf('cup') !== -1 ||
-    lower.indexOf('bun') !== -1 ||
-    lower.indexOf('makkhan') !== -1 ||
-    lower.indexOf('butter') !== -1 ||
-    lower.indexOf('cookie') !== -1 ||
-    lower.indexOf('biscuit') !== -1
-  ) {
-    return CATEGORY_KEYS.CHAI_SNACKS;
-  }
-  if (
-    lower.indexOf('momo') !== -1 ||
-    lower.indexOf('maida') !== -1 ||
-    lower.indexOf('paneer') !== -1 ||
-    lower.indexOf('cabbage') !== -1 ||
-    lower.indexOf('patta') !== -1 ||
-    lower.indexOf('soya') !== -1 ||
-    lower.indexOf('chutney') !== -1 ||
-    lower.indexOf('sauce') !== -1 ||
-    lower.indexOf('cigarette') !== -1 ||
-    lower.indexOf('cig') !== -1 ||
-    lower.indexOf('sutta') !== -1 ||
-    lower.indexOf('lighter') !== -1
-  ) {
-    return CATEGORY_KEYS.MOMO_CIG;
-  }
-  return CATEGORY_KEYS.OTHER;
-}
 
 function resolveMenuItemName(rawName, rawPrice) {
   var name = String(rawName || '').trim();
@@ -142,6 +62,14 @@ function resolveMenuItemName(rawName, rawPrice) {
       return m.name.toLowerCase().indexOf('cigarette') !== -1 && Number(m.price) === price;
     });
     if (cigMatch) return cigMatch.name;
+  }
+
+  if (lower.indexOf('pani') !== -1 || lower.indexOf('water') !== -1) {
+    var paniMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase() === 'pani' && Number(m.price) === price;
+    });
+    if (paniMatch) return paniMatch.name;
+    return 'Pani';
   }
 
   if (lower.indexOf('cookie') !== -1) {
@@ -184,15 +112,24 @@ const ledgerEntrySchema = new mongoose.Schema({
 
 const purchaseEntrySchema = new mongoose.Schema({
   rawName: { type: String, required: true },
-  category: { type: String, default: CATEGORY_KEYS.OTHER },
   amount: { type: Number, required: true },
   note: { type: String, default: '' },
   dateStr: { type: String, required: true },
   createdAt: { type: Date, default: Date.now }
 });
 
+const tallyEntrySchema = new mongoose.Schema({
+  dateStr: { type: String, required: true, unique: true },
+  openingCash: { type: Number, default: 0 },
+  cashCounted: { type: Number, default: 0 },
+  upiReceived: { type: Number, default: 0 },
+  note: { type: String, default: '' },
+  updatedAt: { type: Date, default: Date.now }
+});
+
 const LedgerEntry = mongoose.model('LedgerEntry', ledgerEntrySchema);
 const PurchaseEntry = mongoose.model('PurchaseEntry', purchaseEntrySchema);
+const TallyEntry = mongoose.model('TallyEntry', tallyEntrySchema);
 
 function getISTDateString(date) {
   var d = date || new Date();
@@ -248,14 +185,6 @@ function calcGrowth(currentVal, prevVal) {
   };
 }
 
-function createEmptyCategoryBucket() {
-  return {
-    daily: { sales: 0, purchases: 0, netProfit: 0 },
-    weekly: { sales: 0, purchases: 0, netProfit: 0 },
-    monthly: { sales: 0, purchases: 0, netProfit: 0 }
-  };
-}
-
 function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateStr, fromTime, toTime) {
   var filteredSales = filterByTimePeriod(salesEntries, fromTime, toTime);
 
@@ -274,11 +203,6 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
   var curMonthRev = 0;
   var prevMonthRev = 0;
 
-  var catAnalysis = {
-    chai_snacks: createEmptyCategoryBucket(),
-    momo_cig: createEmptyCategoryBucket()
-  };
-
   filteredSales.forEach(function(e) {
     var d = e.dateStr;
     var amt = Number(e.totalAmount || 0);
@@ -288,20 +212,6 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
     if (d >= prevMonSunStart && d <= prevMonSunEnd) prevWeekRev += amt;
     if (d >= curMonthStart && d <= anchorDateStr) curMonthRev += amt;
     if (d >= prevMonthStart && d <= prevMonthEnd) prevMonthRev += amt;
-
-    (e.items || []).forEach(function(i) {
-      var exactName = resolveMenuItemName(i.name, i.price);
-      var cat = getSalesCategory(exactName);
-      if (!catAnalysis[cat]) return;
-      var priceNum = Number(i.price) || 0;
-      var qtyNum = Number(i.qty) || 0;
-      var mdNum = Number(i.markdown) || 0;
-      var subNum = typeof i.subtotal === 'number' ? Number(i.subtotal) : Math.max(0, (priceNum * qtyNum) - mdNum);
-
-      if (d === anchorDateStr) catAnalysis[cat].daily.sales += subNum;
-      if (d >= monSunWeek.start && d <= monSunWeek.end) catAnalysis[cat].weekly.sales += subNum;
-      if (d >= curMonthStart && d <= anchorDateStr) catAnalysis[cat].monthly.sales += subNum;
-    });
   });
 
   var curDayPur = 0;
@@ -314,20 +224,6 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
     if (d === anchorDateStr) curDayPur += amt;
     if (d >= monSunWeek.start && d <= monSunWeek.end) curWeekPur += amt;
     if (d >= curMonthStart && d <= anchorDateStr) curMonthPur += amt;
-
-    var cat = getPurchaseCategory(p.rawName, p.category);
-    if (catAnalysis[cat]) {
-      if (d === anchorDateStr) catAnalysis[cat].daily.purchases += amt;
-      if (d >= monSunWeek.start && d <= monSunWeek.end) catAnalysis[cat].weekly.purchases += amt;
-      if (d >= curMonthStart && d <= anchorDateStr) catAnalysis[cat].monthly.purchases += amt;
-    }
-  });
-
-  [CATEGORY_KEYS.CHAI_SNACKS, CATEGORY_KEYS.MOMO_CIG].forEach(function(cat) {
-    ['daily', 'weekly', 'monthly'].forEach(function(period) {
-      var b = catAnalysis[cat][period];
-      b.netProfit = b.sales - b.purchases;
-    });
   });
 
   return {
@@ -354,8 +250,7 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
         purchases: curMonthPur,
         netProfit: curMonthRev - curMonthPur
       }
-    },
-    categoryAnalysis: catAnalysis
+    }
   };
 }
 
@@ -428,7 +323,6 @@ app.get('/api/ledger', async function(req, res) {
 app.post('/api/purchases', async function(req, res) {
   try {
     var rawName = String((req.body && req.body.rawName) || '').trim();
-    var category = getPurchaseCategory(rawName, req.body && req.body.category);
     var amount = Number(req.body && req.body.amount);
     var note = String((req.body && req.body.note) || '').trim();
     var dateStr = (req.body && req.body.dateStr) ? String(req.body.dateStr).slice(0, 10) : getISTDateString();
@@ -439,7 +333,6 @@ app.post('/api/purchases', async function(req, res) {
 
     var purchase = new PurchaseEntry({
       rawName: rawName,
-      category: category,
       amount: Math.round(amount * 100) / 100,
       note: note,
       dateStr: dateStr
@@ -460,11 +353,6 @@ app.get('/api/purchases', async function(req, res) {
       filter.dateStr = String(req.query.date);
     }
     var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
-    purchases = purchases.map(function(p) {
-      return Object.assign({}, p, {
-        category: getPurchaseCategory(p.rawName, p.category)
-      });
-    });
     res.json({ purchases: purchases });
   } catch (err) {
     console.error('Purchase fetch error:', err);
@@ -479,6 +367,48 @@ app.delete('/api/purchases/:id', async function(req, res) {
   } catch (err) {
     console.error('Purchase delete error:', err);
     res.status(500).json({ error: 'Failed to delete purchase entry' });
+  }
+});
+
+app.get('/api/tally', async function(req, res) {
+  try {
+    var dateStr = req.query.date ? String(req.query.date).slice(0, 10) : getISTDateString();
+    var tally = await TallyEntry.findOne({ dateStr: dateStr }).lean();
+    res.json({ tally: tally || null });
+  } catch (err) {
+    console.error('Tally fetch error:', err);
+    res.status(500).json({ error: 'Failed to fetch tally' });
+  }
+});
+
+app.post('/api/tally', async function(req, res) {
+  try {
+    var body = req.body || {};
+    var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
+    var openingCash = Math.round((Number(body.openingCash) || 0) * 100) / 100;
+    var cashCounted = Math.round((Number(body.cashCounted) || 0) * 100) / 100;
+    var upiReceived = Math.round((Number(body.upiReceived) || 0) * 100) / 100;
+    var note = String(body.note || '').trim();
+
+    var updated = await TallyEntry.findOneAndUpdate(
+      { dateStr: dateStr },
+      {
+        $set: {
+          dateStr: dateStr,
+          openingCash: openingCash,
+          cashCounted: cashCounted,
+          upiReceived: upiReceived,
+          note: note,
+          updatedAt: new Date()
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
+
+    res.json({ success: true, tally: updated });
+  } catch (err) {
+    console.error('Tally save error:', err);
+    res.status(500).json({ error: 'Failed to save tally' });
   }
 });
 
@@ -517,7 +447,7 @@ app.delete('/api/ledger/:id', async function(req, res) {
   }
 });
 
-// Export Colourful Excel with Mon-Sun Weekly Profit, Growth, Purchases & Category Analysis
+// Export Colourful Excel with Mon-Sun Weekly Profit, Growth & Purchases
 app.get('/api/ledger/export', async function(req, res) {
   try {
     var filter = {};
@@ -552,9 +482,6 @@ app.get('/api/ledger/export', async function(req, res) {
     var totalMarkdown = 0;
     var itemMap = {};
 
-    var filteredCatSales = { chai_snacks: 0, momo_cig: 0 };
-    var filteredCatPurchases = { chai_snacks: 0, momo_cig: 0 };
-
     entries.forEach(function(entry) {
       totalQty += Number(entry.totalQty || 0);
       totalRevenue += Number(entry.totalAmount || 0);
@@ -566,11 +493,6 @@ app.get('/api/ledger/export', async function(req, res) {
         var subNum = typeof i.subtotal === 'number' ? Number(i.subtotal) : Math.max(0, (priceNum * qtyNum) - mdNum);
         totalMarkdown += mdNum;
 
-        var cat = getSalesCategory(exactName);
-        if (filteredCatSales[cat] !== undefined) {
-          filteredCatSales[cat] += subNum;
-        }
-
         var key = exactName + ' (₹' + priceNum + ')';
         if (!itemMap[key]) {
           itemMap[key] = { name: exactName, price: priceNum, qty: 0, markdown: 0, revenue: 0 };
@@ -581,15 +503,9 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     });
 
-    var totalPurchaseCost = 0;
-    purchases.forEach(function(p) {
-      var amt = Number(p.amount || 0);
-      totalPurchaseCost += amt;
-      var cat = getPurchaseCategory(p.rawName, p.category);
-      if (filteredCatPurchases[cat] !== undefined) {
-        filteredCatPurchases[cat] += amt;
-      }
-    });
+    var totalPurchaseCost = purchases.reduce(function(acc, p) {
+      return acc + Number(p.amount || 0);
+    }, 0);
     var periodProfit = totalRevenue - totalPurchaseCost;
 
     var abv = totalBills > 0 ? Number((totalRevenue / totalBills).toFixed(2)) : 0;
@@ -676,49 +592,6 @@ app.get('/api/ledger/export', async function(req, res) {
           cell.font = { bold: true, size: 11, color: { argb: fontColor } };
           cell.alignment = { vertical: 'middle', horizontal: 'center' };
         } else if (colNumber === 4) {
-          cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        }
-      });
-    });
-
-    summarySheet.addRow([]).height = 12;
-
-    // Category-Wise Purchase vs Sales Section
-    var catHeader = summarySheet.addRow(['Category (Purchase vs Sales)', 'Sales (₹)', 'Purchases (₹)', 'Net Profit (₹)']);
-    catHeader.height = 24;
-    catHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF7C3AED' } };
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-    });
-
-    var catRows = [
-      ['Chai, Bun Makkhan & Cookie (Filtered)', filteredCatSales.chai_snacks, filteredCatPurchases.chai_snacks, filteredCatSales.chai_snacks - filteredCatPurchases.chai_snacks],
-      ['Chai, Bun Makkhan & Cookie (Daily)', analytics.categoryAnalysis.chai_snacks.daily.sales, analytics.categoryAnalysis.chai_snacks.daily.purchases, analytics.categoryAnalysis.chai_snacks.daily.netProfit],
-      ['Chai, Bun Makkhan & Cookie (Weekly Mon-Sun)', analytics.categoryAnalysis.chai_snacks.weekly.sales, analytics.categoryAnalysis.chai_snacks.weekly.purchases, analytics.categoryAnalysis.chai_snacks.weekly.netProfit],
-      ['Chai, Bun Makkhan & Cookie (Monthly 30d)', analytics.categoryAnalysis.chai_snacks.monthly.sales, analytics.categoryAnalysis.chai_snacks.monthly.purchases, analytics.categoryAnalysis.chai_snacks.monthly.netProfit],
-      ['Momo & Cigarette (Filtered)', filteredCatSales.momo_cig, filteredCatPurchases.momo_cig, filteredCatSales.momo_cig - filteredCatPurchases.momo_cig],
-      ['Momo & Cigarette (Daily)', analytics.categoryAnalysis.momo_cig.daily.sales, analytics.categoryAnalysis.momo_cig.daily.purchases, analytics.categoryAnalysis.momo_cig.daily.netProfit],
-      ['Momo & Cigarette (Weekly Mon-Sun)', analytics.categoryAnalysis.momo_cig.weekly.sales, analytics.categoryAnalysis.momo_cig.weekly.purchases, analytics.categoryAnalysis.momo_cig.weekly.netProfit],
-      ['Momo & Cigarette (Monthly 30d)', analytics.categoryAnalysis.momo_cig.monthly.sales, analytics.categoryAnalysis.momo_cig.monthly.purchases, analytics.categoryAnalysis.momo_cig.monthly.netProfit]
-    ];
-
-    catRows.forEach(function(cr, idx) {
-      var r = summarySheet.addRow(cr);
-      r.height = 22;
-      var bg = idx < 4 ? 'FFF5F3FF' : 'FFFEF3C7';
-      r.eachCell(function(cell, colNumber) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1) {
-          cell.font = { bold: true, size: 10.5, color: { argb: 'FF0F172A' } };
-          cell.alignment = { vertical: 'middle', horizontal: 'left' };
-        } else if (colNumber === 4) {
-          cell.font = { bold: true, size: 11, color: { argb: Number(cr[3]) >= 0 ? 'FF059669' : 'FFDC2626' } };
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        } else {
           cell.font = { size: 11, color: { argb: 'FF0F172A' } };
           cell.alignment = { vertical: 'middle', horizontal: 'center' };
         }
@@ -868,7 +741,6 @@ app.get('/api/ledger/export', async function(req, res) {
 
     purSheet.columns = [
       { header: 'Date (IST)', key: 'date', width: 15 },
-      { header: 'Category', key: 'category', width: 28 },
       { header: 'Raw Material', key: 'rawName', width: 28 },
       { header: 'Note', key: 'note', width: 32 },
       { header: 'Amount (₹)', key: 'amount', width: 18 }
@@ -884,10 +756,8 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     purchases.forEach(function(p, idx) {
-      var catKey = getPurchaseCategory(p.rawName, p.category);
       var pRow = purSheet.addRow({
         date: p.dateStr,
-        category: CATEGORY_LABELS[catKey] || 'Other / General',
         rawName: p.rawName,
         note: p.note || '-',
         amount: Number(p.amount || 0)
@@ -898,7 +768,7 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: pBg } };
         cell.font = { size: 11, color: { argb: 'FF0F172A' } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1 || colNumber === 5) {
+        if (colNumber === 1 || colNumber === 4) {
           cell.alignment = { vertical: 'middle', horizontal: 'center' };
         } else {
           cell.alignment = { vertical: 'middle', horizontal: 'left' };
@@ -936,65 +806,14 @@ var MENU_ITEMS = [
   { id: 'cookie-5', name: 'Cookie', price: 5 },
   { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
   { id: 'cigarette-10', name: 'Cigarette', price: 10 },
-  { id: 'cigarette-15', name: 'Cigarette', price: 15 }
+  { id: 'cigarette-15', name: 'Cigarette', price: 15 },
+  { id: 'pani-10', name: 'Pani', price: 10 },
+  { id: 'pani-20', name: 'Pani', price: 20 }
 ];
-
-var CATEGORY_KEYS = {
-  CHAI_SNACKS: 'chai_snacks',
-  MOMO_CIG: 'momo_cig',
-  OTHER: 'other'
-};
-
-var CATEGORY_LABELS = {
-  chai_snacks: 'Chai, Bun Makkhan & Cookie',
-  momo_cig: 'Momo & Cigarette',
-  other: 'Other / General'
-};
-
-function getSalesCategoryClient(itemName) {
-  var lower = String(itemName || '').toLowerCase();
-  if (lower.indexOf('chai') !== -1 || lower.indexOf('bun') !== -1 || lower.indexOf('cookie') !== -1) {
-    return CATEGORY_KEYS.CHAI_SNACKS;
-  }
-  if (lower.indexOf('momo') !== -1 || lower.indexOf('cigarette') !== -1 || lower.indexOf('cig') !== -1) {
-    return CATEGORY_KEYS.MOMO_CIG;
-  }
-  return CATEGORY_KEYS.OTHER;
-}
-
-function getPurchaseCategoryClient(rawName, explicitCategory) {
-  if (
-    explicitCategory === CATEGORY_KEYS.CHAI_SNACKS ||
-    explicitCategory === CATEGORY_KEYS.MOMO_CIG ||
-    explicitCategory === CATEGORY_KEYS.OTHER
-  ) {
-    return explicitCategory;
-  }
-  var lower = String(rawName || '').toLowerCase();
-  if (
-    lower.indexOf('chai') !== -1 || lower.indexOf('tea') !== -1 || lower.indexOf('patti') !== -1 ||
-    lower.indexOf('milk') !== -1 || lower.indexOf('doodh') !== -1 || lower.indexOf('sugar') !== -1 ||
-    lower.indexOf('cheeni') !== -1 || lower.indexOf('ginger') !== -1 || lower.indexOf('adrak') !== -1 ||
-    lower.indexOf('elaichi') !== -1 || lower.indexOf('laung') !== -1 || lower.indexOf('kulhad') !== -1 ||
-    lower.indexOf('kullhad') !== -1 || lower.indexOf('cup') !== -1 || lower.indexOf('bun') !== -1 ||
-    lower.indexOf('makkhan') !== -1 || lower.indexOf('butter') !== -1 || lower.indexOf('cookie') !== -1 ||
-    lower.indexOf('biscuit') !== -1
-  ) {
-    return CATEGORY_KEYS.CHAI_SNACKS;
-  }
-  if (
-    lower.indexOf('momo') !== -1 || lower.indexOf('maida') !== -1 || lower.indexOf('paneer') !== -1 ||
-    lower.indexOf('cabbage') !== -1 || lower.indexOf('patta') !== -1 || lower.indexOf('soya') !== -1 ||
-    lower.indexOf('chutney') !== -1 || lower.indexOf('sauce') !== -1 || lower.indexOf('cigarette') !== -1 ||
-    lower.indexOf('cig') !== -1 || lower.indexOf('sutta') !== -1 || lower.indexOf('lighter') !== -1
-  ) {
-    return CATEGORY_KEYS.MOMO_CIG;
-  }
-  return CATEGORY_KEYS.OTHER;
-}
 
 var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var PURCHASE_STORAGE_KEY = 'cafe_purchase_book_v1';
+var TALLY_STORAGE_KEY = 'cafe_cash_upi_tally_v1';
 var cart = {};
 var activeMdItemId = null;
 
@@ -1107,12 +926,11 @@ function getLocalPurchases() {
   }
 }
 
-function saveLocalPurchase(rawName, category, amount, note, dateStr) {
+function saveLocalPurchase(rawName, amount, note, dateStr) {
   var list = getLocalPurchases();
   var entry = {
     _id: 'local_pur_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
     rawName: rawName,
-    category: getPurchaseCategoryClient(rawName, category),
     amount: Number(amount),
     note: note || '',
     dateStr: dateStr || getTodayIST(),
@@ -1129,6 +947,23 @@ function deleteLocalPurchase(id) {
   var list = getLocalPurchases().filter(function(p) { return p._id !== id; });
   try {
     localStorage.setItem(PURCHASE_STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function getLocalTallyMap() {
+  try {
+    var raw = localStorage.getItem(TALLY_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveLocalTally(dateStr, tallyObj) {
+  var map = getLocalTallyMap();
+  map[dateStr] = Object.assign({}, tallyObj, { dateStr: dateStr, updatedAt: new Date().toISOString() });
+  try {
+    localStorage.setItem(TALLY_STORAGE_KEY, JSON.stringify(map));
   } catch (e) {}
 }
 
@@ -1325,21 +1160,145 @@ function saveToLedger() {
 function switchTab(tab) {
   var posBtn = document.getElementById('tab-pos');
   var ledgerBtn = document.getElementById('tab-ledger');
+  var tallyBtn = document.getElementById('tab-tally');
   var posView = document.getElementById('pos-view');
   var ledgerView = document.getElementById('ledger-view');
+  var tallyView = document.getElementById('tally-view');
+
+  posBtn.classList.remove('active');
+  ledgerBtn.classList.remove('active');
+  tallyBtn.classList.remove('active');
+  posView.classList.remove('active');
+  ledgerView.classList.remove('active');
+  tallyView.classList.remove('active');
 
   if (tab === 'pos') {
     posBtn.classList.add('active');
-    ledgerBtn.classList.remove('active');
     posView.classList.add('active');
-    ledgerView.classList.remove('active');
+  } else if (tab === 'tally') {
+    tallyBtn.classList.add('active');
+    tallyView.classList.add('active');
+    loadTallySection();
   } else {
     ledgerBtn.classList.add('active');
-    posBtn.classList.remove('active');
     ledgerView.classList.add('active');
-    posView.classList.remove('active');
     loadLedger();
   }
+}
+
+function getTallyDate() {
+  var el = document.getElementById('tally-date');
+  return (el && el.value) ? el.value : getTodayIST();
+}
+
+function recalculateTallyUI() {
+  var openingCash = parseFloat(document.getElementById('tally-opening-cash').value) || 0;
+  var cashCounted = parseFloat(document.getElementById('tally-cash-counted').value) || 0;
+  var upiReceived = parseFloat(document.getElementById('tally-upi-received').value) || 0;
+  var expectedSales = parseFloat(document.getElementById('tally-expected-sales').getAttribute('data-val')) || 0;
+
+  var netCashCollection = cashCounted - openingCash;
+  var totalCollected = netCashCollection + upiReceived;
+  var diff = totalCollected - expectedSales;
+
+  document.getElementById('tally-net-cash').textContent = '₹' + netCashCollection.toFixed(2);
+  document.getElementById('tally-total-collected').textContent = '₹' + totalCollected.toFixed(2);
+
+  var diffEl = document.getElementById('tally-difference');
+  var sign = diff > 0 ? '+' : '';
+  diffEl.textContent = sign + '₹' + diff.toFixed(2);
+  if (Math.abs(diff) < 0.01) {
+    diffEl.style.color = '#10b981';
+  } else if (diff > 0) {
+    diffEl.style.color = '#38bdf8';
+  } else {
+    diffEl.style.color = '#ef4444';
+  }
+}
+
+function loadTallySection() {
+  var dateStr = getTallyDate();
+  var localEntries = getLocalEntries().filter(function(e) { return e.dateStr === dateStr; });
+  var localSalesSum = localEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);
+
+  fetch('/api/ledger?date=' + encodeURIComponent(dateStr))
+    .then(function(res) { return res.ok ? res.json() : { entries: [] }; })
+    .then(function(data) {
+      var serverEntries = data.entries || [];
+      var serverSalesSum = serverEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);
+      var totalSales = serverSalesSum + localSalesSum;
+      var expEl = document.getElementById('tally-expected-sales');
+      expEl.setAttribute('data-val', String(totalSales));
+      expEl.textContent = '₹' + totalSales.toFixed(2);
+      recalculateTallyUI();
+    })
+    .catch(function() {
+      var expEl = document.getElementById('tally-expected-sales');
+      expEl.setAttribute('data-val', String(localSalesSum));
+      expEl.textContent = '₹' + localSalesSum.toFixed(2);
+      recalculateTallyUI();
+    });
+
+  var localMap = getLocalTallyMap();
+  var fallbackTally = localMap[dateStr] || null;
+
+  fetch('/api/tally?date=' + encodeURIComponent(dateStr))
+    .then(function(res) { return res.ok ? res.json() : { tally: null }; })
+    .then(function(data) {
+      var t = data.tally || fallbackTally;
+      document.getElementById('tally-opening-cash').value = t ? (t.openingCash || 0) : '';
+      document.getElementById('tally-cash-counted').value = t ? (t.cashCounted || 0) : '';
+      document.getElementById('tally-upi-received').value = t ? (t.upiReceived || 0) : '';
+      document.getElementById('tally-note').value = t ? (t.note || '') : '';
+      recalculateTallyUI();
+    })
+    .catch(function() {
+      document.getElementById('tally-opening-cash').value = fallbackTally ? (fallbackTally.openingCash || 0) : '';
+      document.getElementById('tally-cash-counted').value = fallbackTally ? (fallbackTally.cashCounted || 0) : '';
+      document.getElementById('tally-upi-received').value = fallbackTally ? (fallbackTally.upiReceived || 0) : '';
+      document.getElementById('tally-note').value = fallbackTally ? (fallbackTally.note || '') : '';
+      recalculateTallyUI();
+    });
+}
+
+function saveTallySection(e) {
+  e.preventDefault();
+  var dateStr = getTallyDate();
+  var payload = {
+    dateStr: dateStr,
+    openingCash: parseFloat(document.getElementById('tally-opening-cash').value) || 0,
+    cashCounted: parseFloat(document.getElementById('tally-cash-counted').value) || 0,
+    upiReceived: parseFloat(document.getElementById('tally-upi-received').value) || 0,
+    note: document.getElementById('tally-note').value.trim()
+  };
+
+  var btn = document.getElementById('tally-save-btn');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+
+  fetch('/api/tally', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  .then(function(res) {
+    if (!res.ok) throw new Error('Tally save failed');
+    return res.json();
+  })
+  .then(function() {
+    saveLocalTally(dateStr, payload);
+    showToast('Cash/UPI Tally saved!');
+    recalculateTallyUI();
+  })
+  .catch(function() {
+    saveLocalTally(dateStr, payload);
+    showToast('Saved Tally locally');
+    recalculateTallyUI();
+  })
+  .finally(function() {
+    btn.disabled = false;
+    btn.textContent = 'Save Tally';
+  });
 }
 
 function resetFilters() {
@@ -1417,29 +1376,6 @@ function applyProfitStat(elId, netProfit) {
   else el.style.color = '#94a3b8';
 }
 
-function renderCategoryCards(catData) {
-  [
-    { key: 'chai_snacks', prefix: 'cat-chai' },
-    { key: 'momo_cig', prefix: 'cat-momo' }
-  ].forEach(function(cfg) {
-    var d = catData[cfg.key];
-    if (!d) return;
-    ['daily', 'weekly', 'monthly'].forEach(function(period) {
-      var pObj = d[period];
-      var sEl = document.getElementById(cfg.prefix + '-' + period + '-sales');
-      var pEl = document.getElementById(cfg.prefix + '-' + period + '-pur');
-      var nEl = document.getElementById(cfg.prefix + '-' + period + '-net');
-      if (sEl) sEl.textContent = '₹' + pObj.sales;
-      if (pEl) pEl.textContent = '₹' + pObj.purchases;
-      if (nEl) {
-        var net = pObj.netProfit;
-        nEl.textContent = (net > 0 ? '+' : '') + '₹' + net;
-        nEl.style.color = net > 0 ? '#10b981' : (net < 0 ? '#ef4444' : '#94a3b8');
-      }
-    });
-  });
-}
-
 function loadGrowthAndProfit(combinedSales) {
   var dateVal = document.getElementById('filter-date').value;
   var fromTime = document.getElementById('filter-from-time').value;
@@ -1467,11 +1403,6 @@ function loadGrowthAndProfit(combinedSales) {
 
       var curM = shiftDateStrClient(anchorDate, -29);
 
-      var catData = data.categoryAnalysis || {
-        chai_snacks: { daily: { sales: 0, purchases: 0, netProfit: 0 }, weekly: { sales: 0, purchases: 0, netProfit: 0 }, monthly: { sales: 0, purchases: 0, netProfit: 0 } },
-        momo_cig: { daily: { sales: 0, purchases: 0, netProfit: 0 }, weekly: { sales: 0, purchases: 0, netProfit: 0 }, monthly: { sales: 0, purchases: 0, netProfit: 0 } }
-      };
-
       var addLocalSalesD = 0, addLocalSalesW = 0, addLocalSalesM = 0;
       localSales.forEach(function(e) {
         var d = e.dateStr;
@@ -1479,15 +1410,6 @@ function loadGrowthAndProfit(combinedSales) {
         if (d === anchorDate) addLocalSalesD += a;
         if (d >= monSunWeek.start && d <= monSunWeek.end) addLocalSalesW += a;
         if (d >= curM && d <= anchorDate) addLocalSalesM += a;
-
-        (e.items || []).forEach(function(i) {
-          var cat = getSalesCategoryClient(i.name);
-          if (!catData[cat]) return;
-          var sub = Number(i.subtotal || 0);
-          if (d === anchorDate) catData[cat].daily.sales += sub;
-          if (d >= monSunWeek.start && d <= monSunWeek.end) catData[cat].weekly.sales += sub;
-          if (d >= curM && d <= anchorDate) catData[cat].monthly.sales += sub;
-        });
       });
 
       var addLocalPurD = 0, addLocalPurW = 0, addLocalPurM = 0;
@@ -1497,19 +1419,6 @@ function loadGrowthAndProfit(combinedSales) {
         if (d === anchorDate) addLocalPurD += a;
         if (d >= monSunWeek.start && d <= monSunWeek.end) addLocalPurW += a;
         if (d >= curM && d <= anchorDate) addLocalPurM += a;
-
-        var cat = getPurchaseCategoryClient(p.rawName, p.category);
-        if (catData[cat]) {
-          if (d === anchorDate) catData[cat].daily.purchases += a;
-          if (d >= monSunWeek.start && d <= monSunWeek.end) catData[cat].weekly.purchases += a;
-          if (d >= curM && d <= anchorDate) catData[cat].monthly.purchases += a;
-        }
-      });
-
-      ['chai_snacks', 'momo_cig'].forEach(function(cat) {
-        ['daily', 'weekly', 'monthly'].forEach(function(period) {
-          catData[cat][period].netProfit = catData[cat][period].sales - catData[cat][period].purchases;
-        });
       });
 
       var dProfit = (data.profit.daily.netProfit || 0) + addLocalSalesD - addLocalPurD;
@@ -1519,7 +1428,6 @@ function loadGrowthAndProfit(combinedSales) {
       applyProfitStat('stat-profit-daily', dProfit);
       applyProfitStat('stat-profit-weekly', wProfit);
       applyProfitStat('stat-profit-monthly', mProfit);
-      renderCategoryCards(catData);
     })
     .catch(function() {
       var salesList = combinedSales || getLocalEntries();
@@ -1530,11 +1438,6 @@ function loadGrowthAndProfit(combinedSales) {
       var curM = shiftDateStrClient(anchorDate, -29);
       var prevMS = shiftDateStrClient(anchorDate, -59);
       var prevME = shiftDateStrClient(anchorDate, -30);
-
-      var catData = {
-        chai_snacks: { daily: { sales: 0, purchases: 0, netProfit: 0 }, weekly: { sales: 0, purchases: 0, netProfit: 0 }, monthly: { sales: 0, purchases: 0, netProfit: 0 } },
-        momo_cig: { daily: { sales: 0, purchases: 0, netProfit: 0 }, weekly: { sales: 0, purchases: 0, netProfit: 0 }, monthly: { sales: 0, purchases: 0, netProfit: 0 } }
-      };
 
       var cD = 0, pD = 0, cW = 0, pW = 0, cM = 0, pM = 0;
       salesList.forEach(function(e) {
@@ -1549,15 +1452,6 @@ function loadGrowthAndProfit(combinedSales) {
         if (d >= prevWS && d <= prevWE) pW += a;
         if (d >= curM && d <= anchorDate) cM += a;
         if (d >= prevMS && d <= prevME) pM += a;
-
-        (e.items || []).forEach(function(i) {
-          var cat = getSalesCategoryClient(i.name);
-          if (!catData[cat]) return;
-          var sub = Number(i.subtotal || 0);
-          if (d === anchorDate) catData[cat].daily.sales += sub;
-          if (d >= monSunWeek.start && d <= monSunWeek.end) catData[cat].weekly.sales += sub;
-          if (d >= curM && d <= anchorDate) catData[cat].monthly.sales += sub;
-        });
       });
 
       var purD = 0, purW = 0, purM = 0;
@@ -1567,19 +1461,6 @@ function loadGrowthAndProfit(combinedSales) {
         if (d === anchorDate) purD += a;
         if (d >= monSunWeek.start && d <= monSunWeek.end) purW += a;
         if (d >= curM && d <= anchorDate) purM += a;
-
-        var cat = getPurchaseCategoryClient(p.rawName, p.category);
-        if (catData[cat]) {
-          if (d === anchorDate) catData[cat].daily.purchases += a;
-          if (d >= monSunWeek.start && d <= monSunWeek.end) catData[cat].weekly.purchases += a;
-          if (d >= curM && d <= anchorDate) catData[cat].monthly.purchases += a;
-        }
-      });
-
-      ['chai_snacks', 'momo_cig'].forEach(function(cat) {
-        ['daily', 'weekly', 'monthly'].forEach(function(period) {
-          catData[cat][period].netProfit = catData[cat][period].sales - catData[cat][period].purchases;
-        });
       });
 
       applyGrowthStat('stat-growth-sdlw', calcGrowthClient(cD, pD));
@@ -1588,7 +1469,6 @@ function loadGrowthAndProfit(combinedSales) {
       applyProfitStat('stat-profit-daily', cD - purD);
       applyProfitStat('stat-profit-weekly', cW - purW);
       applyProfitStat('stat-profit-monthly', cM - purM);
-      renderCategoryCards(catData);
     });
 }
 
@@ -1597,16 +1477,13 @@ function renderPurchaseRows(purchases) {
   var totalPur = 0;
 
   if (!purchases || purchases.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:18px;">No raw purchases recorded for this period.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:18px;">No raw purchases recorded for this period.</td></tr>';
   } else {
     tbody.innerHTML = purchases.map(function(p) {
       var amt = Number(p.amount || 0);
       totalPur += amt;
-      var catKey = getPurchaseCategoryClient(p.rawName, p.category);
-      var catLabel = CATEGORY_LABELS[catKey] || 'Other / General';
       return '<tr>' +
         '<td style="white-space:nowrap;">' + p.dateStr + '</td>' +
-        '<td><span class="pill">' + catLabel + '</span></td>' +
         '<td><strong>' + p.rawName + '</strong></td>' +
         '<td style="color:#94a3b8;">' + (p.note || '-') + '</td>' +
         '<td style="color:#f87171;font-weight:700;">₹' + amt + '</td>' +
@@ -1648,13 +1525,11 @@ function loadPurchases() {
 function addPurchaseEntry(e) {
   e.preventDefault();
   var nameInput = document.getElementById('pur-raw-name');
-  var catInput = document.getElementById('pur-category');
   var amtInput = document.getElementById('pur-amount');
   var noteInput = document.getElementById('pur-note');
   var dateInput = document.getElementById('pur-date');
 
   var rawName = nameInput.value.trim();
-  var category = catInput ? catInput.value : 'other';
   var amount = parseFloat(amtInput.value);
   var note = noteInput.value.trim();
   var dateStr = dateInput.value || document.getElementById('filter-date').value || getTodayIST();
@@ -1670,7 +1545,7 @@ function addPurchaseEntry(e) {
   fetch('/api/purchases', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ rawName: rawName, category: category, amount: amount, note: note, dateStr: dateStr })
+    body: JSON.stringify({ rawName: rawName, amount: amount, note: note, dateStr: dateStr })
   })
   .then(function(res) {
     if (!res.ok) throw new Error('Save failed');
@@ -1684,7 +1559,7 @@ function addPurchaseEntry(e) {
     loadLedger();
   })
   .catch(function() {
-    saveLocalPurchase(rawName, category, amount, note, dateStr);
+    saveLocalPurchase(rawName, amount, note, dateStr);
     nameInput.value = '';
     amtInput.value = '';
     noteInput.value = '';
@@ -1801,11 +1676,13 @@ document.addEventListener('DOMContentLoaded', function() {
   var today = getTodayIST();
   document.getElementById('filter-date').value = today;
   document.getElementById('pur-date').value = today;
+  document.getElementById('tally-date').value = today;
   renderMenu();
   renderCart();
 
   document.getElementById('tab-pos').addEventListener('click', function() { switchTab('pos'); });
   document.getElementById('tab-ledger').addEventListener('click', function() { switchTab('ledger'); });
+  document.getElementById('tab-tally').addEventListener('click', function() { switchTab('tally'); });
   document.getElementById('clear-btn').addEventListener('click', clearCart);
   document.getElementById('save-btn').addEventListener('click', saveToLedger);
   document.getElementById('filter-date').addEventListener('change', loadLedger);
@@ -1814,6 +1691,12 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('reset-date-btn').addEventListener('click', resetFilters);
   document.getElementById('export-excel-btn').addEventListener('click', exportExcel);
   document.getElementById('purchase-form').addEventListener('submit', addPurchaseEntry);
+
+  document.getElementById('tally-date').addEventListener('change', loadTallySection);
+  ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
+    document.getElementById(id).addEventListener('input', recalculateTallyUI);
+  });
+  document.getElementById('tally-form').addEventListener('submit', saveTallySection);
 
   document.querySelectorAll('.md-num-btn').forEach(function(btn) {
     btn.addEventListener('click', function() {
@@ -1927,6 +1810,8 @@ app.get('/', function(req, res) {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
       position: sticky;
       top: 0;
       z-index: 50;
@@ -1977,6 +1862,55 @@ app.get('/', function(req, res) {
 
     .view.active {
       display: block;
+    }
+
+    .tally-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+
+    .tally-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tally-header h2 {
+      font-size: 1.15rem;
+      color: var(--accent);
+    }
+
+    .tally-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .tally-form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field-group label {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-weight: 600;
     }
 
     .pos-layout {
@@ -2330,8 +2264,7 @@ app.get('/', function(req, res) {
     input[type="date"],
     input[type="time"],
     input[type="text"],
-    input[type="number"],
-    select {
+    input[type="number"] {
       background: var(--bg);
       color: var(--text);
       border: 1px solid var(--border);
@@ -2382,48 +2315,6 @@ app.get('/', function(req, res) {
       margin-top: 2px;
     }
 
-    .cat-analysis-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 14px;
-      margin-bottom: 16px;
-    }
-
-    .cat-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-    }
-
-    .cat-card-title {
-      font-size: 0.98rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .cat-period-row {
-      display: grid;
-      grid-template-columns: 95px 1fr 1fr 1fr;
-      gap: 8px;
-      align-items: center;
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-      font-size: 0.84rem;
-    }
-
-    .cat-period-row:last-child {
-      border-bottom: none;
-    }
-
-    .cat-period-label {
-      color: var(--text-muted);
-      font-weight: 600;
-    }
-
     .ledger-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -2461,12 +2352,12 @@ app.get('/', function(req, res) {
 
     .purchase-form {
       display: grid;
-      grid-template-columns: 1.2fr 1.2fr 0.9fr 1fr 1fr auto;
+      grid-template-columns: 1.4fr 1fr 1.2fr 1fr auto;
       gap: 8px;
       align-items: center;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 820px) {
       .purchase-form {
         grid-template-columns: 1fr 1fr;
       }
@@ -2564,6 +2455,7 @@ app.get('/', function(req, res) {
     <div class="tabs">
       <button type="button" id="tab-pos" class="tab-btn active">POS</button>
       <button type="button" id="tab-ledger" class="tab-btn">Ledger</button>
+      <button type="button" id="tab-tally" class="tab-btn">Tally (Cash/UPI)</button>
     </div>
   </header>
 
@@ -2586,6 +2478,59 @@ app.get('/', function(req, res) {
           </div>
           <button type="button" class="save-btn" id="save-btn" disabled>Save to Ledger</button>
         </div>
+      </div>
+    </section>
+
+    <section id="tally-view" class="view">
+      <div class="tally-card">
+        <div class="tally-header">
+          <h2>Cash &amp; UPI Tally</h2>
+          <div class="date-filter">
+            <span class="filter-label">Tally Date:</span>
+            <input type="date" id="tally-date" />
+          </div>
+        </div>
+
+        <div class="tally-summary-grid">
+          <div class="stat-box">
+            <div class="stat-label">Ledger Sales</div>
+            <div class="stat-value" id="tally-expected-sales" data-val="0">₹0.00</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Net Cash Collection</div>
+            <div class="stat-value" id="tally-net-cash">₹0.00</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Cash + UPI Collected</div>
+            <div class="stat-value" style="color:#10b981;" id="tally-total-collected">₹0.00</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Difference vs Sales</div>
+            <div class="stat-value" id="tally-difference">₹0.00</div>
+          </div>
+        </div>
+
+        <form id="tally-form">
+          <div class="tally-form-grid">
+            <div class="field-group">
+              <label for="tally-opening-cash">Opening Cash (₹)</label>
+              <input type="number" id="tally-opening-cash" placeholder="0.00" min="0" step="0.01" />
+            </div>
+            <div class="field-group">
+              <label for="tally-cash-counted">Closing / Counted Cash (₹)</label>
+              <input type="number" id="tally-cash-counted" placeholder="0.00" min="0" step="0.01" />
+            </div>
+            <div class="field-group">
+              <label for="tally-upi-received">UPI Received (₹)</label>
+              <input type="number" id="tally-upi-received" placeholder="0.00" min="0" step="0.01" />
+            </div>
+            <div class="field-group">
+              <label for="tally-note">Remarks / Note (Optional)</label>
+              <input type="text" id="tally-note" placeholder="e.g., Shift handover / change note" />
+            </div>
+          </div>
+          <button type="submit" id="tally-save-btn" class="pur-submit">Save Tally</button>
+        </form>
       </div>
     </section>
 
@@ -2655,63 +2600,11 @@ app.get('/', function(req, res) {
         </div>
       </div>
 
-      <div class="cat-analysis-grid">
-        <div class="cat-card">
-          <div class="cat-card-title">Chai, Bun Makkhan &amp; Cookie — Purchase vs Sales</div>
-          <div class="cat-period-row" style="color:#94a3b8;font-size:0.75rem;text-transform:uppercase;">
-            <span>Period</span><span>Sales</span><span>Purchases</span><span>Net Profit</span>
-          </div>
-          <div class="cat-period-row">
-            <span class="cat-period-label">Daily</span>
-            <span id="cat-chai-daily-sales" style="color:#f59e0b;font-weight:700;">₹0</span>
-            <span id="cat-chai-daily-pur" style="color:#f87171;font-weight:700;">₹0</span>
-            <span id="cat-chai-daily-net" style="font-weight:700;">₹0</span>
-          </div>
-          <div class="cat-period-row">
-            <span class="cat-period-label">Weekly</span>
-            <span id="cat-chai-weekly-sales" style="color:#f59e0b;font-weight:700;">₹0</span>
-            <span id="cat-chai-weekly-pur" style="color:#f87171;font-weight:700;">₹0</span>
-            <span id="cat-chai-weekly-net" style="font-weight:700;">₹0</span>
-          </div>
-          <div class="cat-period-row">
-            <span class="cat-period-label">Monthly</span>
-            <span id="cat-chai-monthly-sales" style="color:#f59e0b;font-weight:700;">₹0</span>
-            <span id="cat-chai-monthly-pur" style="color:#f87171;font-weight:700;">₹0</span>
-            <span id="cat-chai-monthly-net" style="font-weight:700;">₹0</span>
-          </div>
-        </div>
-
-        <div class="cat-card">
-          <div class="cat-card-title">Momo &amp; Cigarette — Purchase vs Sales</div>
-          <div class="cat-period-row" style="color:#94a3b8;font-size:0.75rem;text-transform:uppercase;">
-            <span>Period</span><span>Sales</span><span>Purchases</span><span>Net Profit</span>
-          </div>
-          <div class="cat-period-row">
-            <span class="cat-period-label">Daily</span>
-            <span id="cat-momo-daily-sales" style="color:#f59e0b;font-weight:700;">₹0</span>
-            <span id="cat-momo-daily-pur" style="color:#f87171;font-weight:700;">₹0</span>
-            <span id="cat-momo-daily-net" style="font-weight:700;">₹0</span>
-          </div>
-          <div class="cat-period-row">
-            <span class="cat-period-label">Weekly</span>
-            <span id="cat-momo-weekly-sales" style="color:#f59e0b;font-weight:700;">₹0</span>
-            <span id="cat-momo-weekly-pur" style="color:#f87171;font-weight:700;">₹0</span>
-            <span id="cat-momo-weekly-net" style="font-weight:700;">₹0</span>
-          </div>
-          <div class="cat-period-row">
-            <span class="cat-period-label">Monthly</span>
-            <span id="cat-momo-monthly-sales" style="color:#f59e0b;font-weight:700;">₹0</span>
-            <span id="cat-momo-monthly-pur" style="color:#f87171;font-weight:700;">₹0</span>
-            <span id="cat-momo-monthly-net" style="font-weight:700;">₹0</span>
-          </div>
-        </div>
-      </div>
-
       <div class="ledger-card">
         <table>
           <thead>
             <tr>
-              <th>Date & Time</th>
+              <th>Date &amp; Time</th>
               <th>Sold Items</th>
               <th>Qty</th>
               <th>Amount</th>
@@ -2731,11 +2624,6 @@ app.get('/', function(req, res) {
         </div>
         <form class="purchase-form" id="purchase-form">
           <input type="text" id="pur-raw-name" placeholder="Raw item (e.g., Milk, Tea Patti, Bun)" required />
-          <select id="pur-category">
-            <option value="chai_snacks">Chai, Bun Makkhan &amp; Cookie</option>
-            <option value="momo_cig">Momo &amp; Cigarette</option>
-            <option value="other">Other / General</option>
-          </select>
           <input type="number" id="pur-amount" placeholder="Amount (₹)" min="0.01" step="0.01" required />
           <input type="text" id="pur-note" placeholder="Note / vendor (optional)" />
           <input type="date" id="pur-date" />
@@ -2748,7 +2636,6 @@ app.get('/', function(req, res) {
           <thead>
             <tr>
               <th>Date</th>
-              <th>Category</th>
               <th>Raw Material</th>
               <th>Note</th>
               <th>Cost</th>
@@ -2756,7 +2643,7 @@ app.get('/', function(req, res) {
             </tr>
           </thead>
           <tbody id="purchase-body">
-            <tr><td colspan="6" style="text-align:center;color:#94a3b8;">Loading purchases...</td></tr>
+            <tr><td colspan="5" style="text-align:center;color:#94a3b8;">Loading purchases...</td></tr>
           </tbody>
         </table>
       </div>
