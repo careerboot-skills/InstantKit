@@ -127,9 +127,33 @@ const tallyEntrySchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
+const ruqKarAccountSchema = new mongoose.Schema({
+  customerName: { type: String, required: true, trim: true },
+  phone: { type: String, default: '', trim: true },
+  status: { type: String, enum: ['OPEN', 'SETTLED'], default: 'OPEN' },
+  items: [
+    {
+      itemId: { type: String, default: '' },
+      name: { type: String, required: true },
+      price: { type: Number, required: true },
+      qty: { type: Number, required: true },
+      markdown: { type: Number, default: 0 },
+      subtotal: { type: Number, required: true },
+      addedAt: { type: Date, default: Date.now }
+    }
+  ],
+  totalAmount: { type: Number, default: 0 },
+  totalQty: { type: Number, default: 0 },
+  dateStr: { type: String, required: true },
+  settledAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now }
+});
+
 const LedgerEntry = mongoose.model('LedgerEntry', ledgerEntrySchema);
 const PurchaseEntry = mongoose.model('PurchaseEntry', purchaseEntrySchema);
 const TallyEntry = mongoose.model('TallyEntry', tallyEntrySchema);
+const RuqKarAccount = mongoose.model('RuqKarAccount', ruqKarAccountSchema);
 
 function getISTDateString(date) {
   var d = date || new Date();
@@ -149,7 +173,6 @@ function shiftDateStr(dateStr, deltaDays) {
   return new Date(utc).toISOString().slice(0, 10);
 }
 
-// Returns { start, end } for the Monday-to-Sunday week containing dateStr
 function getMonSunWeekRange(dateStr) {
   var parts = dateStr.split('-').map(Number);
   var utcDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
@@ -168,6 +191,35 @@ function filterByTimePeriod(entries, fromTime, toTime) {
     if (toTime && hhmm > toTime) return false;
     return true;
   });
+}
+
+function normalizeRuqKarItems(rawItems) {
+  var totalAmount = 0;
+  var totalQty = 0;
+  var formatted = (Array.isArray(rawItems) ? rawItems : []).map(function(item) {
+    var price = Number(item.price) || 0;
+    var qty = Number(item.qty) || 0;
+    var gross = price * qty;
+    var md = Math.max(0, Math.min(gross, Number(item.markdown) || 0));
+    var subtotal = Math.max(0, gross - md);
+    totalAmount += subtotal;
+    totalQty += qty;
+    return {
+      itemId: String(item.itemId || item.id || ''),
+      name: resolveMenuItemName(item.name, price),
+      price: price,
+      qty: qty,
+      markdown: md,
+      subtotal: subtotal,
+      addedAt: item.addedAt ? new Date(item.addedAt) : new Date()
+    };
+  }).filter(function(i) { return i.qty > 0; });
+
+  return {
+    items: formatted,
+    totalAmount: totalAmount,
+    totalQty: totalQty
+  };
 }
 
 function calcGrowth(currentVal, prevVal) {
@@ -409,6 +461,202 @@ app.post('/api/tally', async function(req, res) {
   } catch (err) {
     console.error('Tally save error:', err);
     res.status(500).json({ error: 'Failed to save tally' });
+  }
+});
+
+app.get('/api/ruq-kar', async function(req, res) {
+  try {
+    var filter = {};
+    if (req.query.status) {
+      filter.status = String(req.query.status).toUpperCase();
+    }
+    var accounts = await RuqKarAccount.find(filter).sort({ updatedAt: -1 }).limit(500).lean();
+    res.json({ accounts: accounts });
+  } catch (err) {
+    console.error('Ruq_Kar fetch error:', err);
+    res.status(500).json({ error: 'Failed to fetch Ruq_Kar accounts' });
+  }
+});
+
+app.post('/api/ruq-kar', async function(req, res) {
+  try {
+    var body = req.body || {};
+    var customerName = String(body.customerName || '').trim();
+    var phone = String(body.phone || '').trim();
+    if (!customerName) {
+      return res.status(400).json({ error: 'Customer name is required' });
+    }
+
+    var existing = await RuqKarAccount.findOne({
+      customerName: new RegExp('^' + customerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'),
+      status: 'OPEN'
+    });
+
+    if (existing) {
+      if (phone) existing.phone = phone;
+      existing.updatedAt = new Date();
+      await existing.save();
+      return res.status(200).json({ success: true, account: existing });
+    }
+
+    var created = new RuqKarAccount({
+      customerName: customerName,
+      phone: phone,
+      status: 'OPEN',
+      items: [],
+      totalAmount: 0,
+      totalQty: 0,
+      dateStr: getISTDateString()
+    });
+    await created.save();
+    res.status(201).json({ success: true, account: created });
+  } catch (err) {
+    console.error('Ruq_Kar create error:', err);
+    res.status(500).json({ error: 'Failed to create Ruq_Kar customer' });
+  }
+});
+
+app.post('/api/ruq-kar/:id/items', async function(req, res) {
+  try {
+    var account = await RuqKarAccount.findById(req.params.id);
+    if (!account) {
+      return res.status(404).json({ error: 'Customer account not found' });
+    }
+    if (account.status === 'SETTLED') {
+      return res.status(400).json({ error: 'Account is already settled' });
+    }
+
+    var incomingItems = (req.body && req.body.items) || [];
+    if (!Array.isArray(incomingItems) || incomingItems.length === 0) {
+      return res.status(400).json({ error: 'No items provided' });
+    }
+
+    var merged = account.items.map(function(i) {
+      return {
+        itemId: i.itemId,
+        name: resolveMenuItemName(i.name, i.price),
+        price: Number(i.price) || 0,
+        qty: Number(i.qty) || 0,
+        markdown: Number(i.markdown) || 0,
+        subtotal: Number(i.subtotal) || 0,
+        addedAt: i.addedAt || new Date()
+      };
+    });
+
+    incomingItems.forEach(function(inc) {
+      var price = Number(inc.price) || 0;
+      var qty = Number(inc.qty) || 0;
+      var md = Number(inc.markdown) || 0;
+      if (qty <= 0) return;
+      var name = resolveMenuItemName(inc.name, price);
+      var keyId = String(inc.itemId || inc.id || (name.toLowerCase() + '-' + price));
+
+      var found = merged.find(function(m) {
+        var mKey = String(m.itemId || (m.name.toLowerCase() + '-' + m.price));
+        return mKey === keyId && Number(m.price) === price;
+      });
+
+      if (found) {
+        found.qty += qty;
+        found.markdown = Math.max(0, Math.min(found.price * found.qty, Number(found.markdown || 0) + md));
+        found.subtotal = Math.max(0, (found.price * found.qty) - found.markdown);
+      } else {
+        var gross = price * qty;
+        var clampedMd = Math.max(0, Math.min(gross, md));
+        merged.push({
+          itemId: keyId,
+          name: name,
+          price: price,
+          qty: qty,
+          markdown: clampedMd,
+          subtotal: Math.max(0, gross - clampedMd),
+          addedAt: new Date()
+        });
+      }
+    });
+
+    var norm = normalizeRuqKarItems(merged);
+    account.items = norm.items;
+    account.totalAmount = norm.totalAmount;
+    account.totalQty = norm.totalQty;
+    account.updatedAt = new Date();
+    await account.save();
+
+    res.json({ success: true, account: account });
+  } catch (err) {
+    console.error('Ruq_Kar add item error:', err);
+    res.status(500).json({ error: 'Failed to add items to Ruq_Kar' });
+  }
+});
+
+app.patch('/api/ruq-kar/:id/items', async function(req, res) {
+  try {
+    var account = await RuqKarAccount.findById(req.params.id);
+    if (!account) {
+      return res.status(404).json({ error: 'Customer account not found' });
+    }
+    var norm = normalizeRuqKarItems((req.body && req.body.items) || []);
+    account.items = norm.items;
+    account.totalAmount = norm.totalAmount;
+    account.totalQty = norm.totalQty;
+    account.updatedAt = new Date();
+    await account.save();
+    res.json({ success: true, account: account });
+  } catch (err) {
+    console.error('Ruq_Kar update items error:', err);
+    res.status(500).json({ error: 'Failed to update Ruq_Kar items' });
+  }
+});
+
+app.post('/api/ruq-kar/:id/settle', async function(req, res) {
+  try {
+    var account = await RuqKarAccount.findById(req.params.id);
+    if (!account) {
+      return res.status(404).json({ error: 'Customer account not found' });
+    }
+
+    var norm = normalizeRuqKarItems(account.items);
+    if (norm.items.length === 0 || norm.totalQty <= 0) {
+      return res.status(400).json({ error: 'No pending items to settle' });
+    }
+
+    var ledgerItems = norm.items.map(function(i) {
+      return {
+        name: resolveMenuItemName(i.name, i.price),
+        price: i.price,
+        qty: i.qty,
+        markdown: i.markdown,
+        subtotal: i.subtotal
+      };
+    });
+
+    var ledgerEntry = new LedgerEntry({
+      items: ledgerItems,
+      totalAmount: norm.totalAmount,
+      totalQty: norm.totalQty,
+      dateStr: getISTDateString()
+    });
+    await ledgerEntry.save();
+
+    account.status = 'SETTLED';
+    account.settledAt = new Date();
+    account.updatedAt = new Date();
+    await account.save();
+
+    res.json({ success: true, ledgerEntry: ledgerEntry, account: account });
+  } catch (err) {
+    console.error('Ruq_Kar settle error:', err);
+    res.status(500).json({ error: 'Failed to settle Ruq_Kar account into ledger' });
+  }
+});
+
+app.delete('/api/ruq-kar/:id', async function(req, res) {
+  try {
+    await RuqKarAccount.findByIdAndDelete(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Ruq_Kar delete error:', err);
+    res.status(500).json({ error: 'Failed to delete Ruq_Kar account' });
   }
 });
 
@@ -814,8 +1062,12 @@ var MENU_ITEMS = [
 var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var PURCHASE_STORAGE_KEY = 'cafe_purchase_book_v1';
 var TALLY_STORAGE_KEY = 'cafe_cash_upi_tally_v1';
+var RUQ_KAR_STORAGE_KEY = 'cafe_ruq_kar_v1';
+
 var cart = {};
 var activeMdItemId = null;
+var ruqKarAccounts = [];
+var selectedRuqKarId = null;
 
 function getItemSubtotal(item) {
   var gross = Number(item.price || 0) * Number(item.qty || 0);
@@ -967,6 +1219,52 @@ function saveLocalTally(dateStr, tallyObj) {
   } catch (e) {}
 }
 
+function getLocalRuqKar() {
+  try {
+    var raw = localStorage.getItem(RUQ_KAR_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalRuqKar(list) {
+  try {
+    localStorage.setItem(RUQ_KAR_STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function recomputeAccountTotals(acc) {
+  var totalAmount = 0;
+  var totalQty = 0;
+  acc.items = (acc.items || []).filter(function(i) { return Number(i.qty || 0) > 0; }).map(function(i) {
+    var price = Number(i.price || 0);
+    var qty = Number(i.qty || 0);
+    var gross = price * qty;
+    var md = Math.max(0, Math.min(gross, Number(i.markdown || 0)));
+    var sub = Math.max(0, gross - md);
+    totalAmount += sub;
+    totalQty += qty;
+    return Object.assign({}, i, { price: price, qty: qty, markdown: md, subtotal: sub });
+  });
+  acc.totalAmount = totalAmount;
+  acc.totalQty = totalQty;
+  return acc;
+}
+
+function mergeAccountsWithLocal(serverList, localList) {
+  var map = {};
+  (localList || []).forEach(function(a) {
+    map[String(a._id)] = recomputeAccountTotals(Object.assign({}, a));
+  });
+  (serverList || []).forEach(function(a) {
+    map[String(a._id)] = recomputeAccountTotals(Object.assign({}, a));
+  });
+  return Object.values(map).sort(function(a, b) {
+    return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
+  });
+}
+
 function renderMenu() {
   var menuGrid = document.getElementById('menu-grid');
   if (!menuGrid) return;
@@ -981,6 +1279,23 @@ function renderMenu() {
       addToCart(item);
     });
     menuGrid.appendChild(btn);
+  });
+}
+
+function renderRuqKarMenu() {
+  var grid = document.getElementById('rk-menu-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  MENU_ITEMS.forEach(function(item) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'item-btn';
+    btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
+    btn.addEventListener('click', function() {
+      addItemToSelectedRuqKar(item);
+    });
+    grid.appendChild(btn);
   });
 }
 
@@ -1157,24 +1472,406 @@ function saveToLedger() {
   });
 }
 
+function getSelectedRuqKarAccount() {
+  if (!selectedRuqKarId) return null;
+  return ruqKarAccounts.find(function(a) { return String(a._id) === String(selectedRuqKarId); }) || null;
+}
+
+function renderRuqKarUI() {
+  var openAccounts = ruqKarAccounts.filter(function(a) { return a.status === 'OPEN'; });
+  if (!selectedRuqKarId && openAccounts.length > 0) {
+    selectedRuqKarId = openAccounts[0]._id;
+  }
+
+  var totalPendingAmount = openAccounts.reduce(function(sum, a) { return sum + Number(a.totalAmount || 0); }, 0);
+  var totalPendingQty = openAccounts.reduce(function(sum, a) { return sum + Number(a.totalQty || 0); }, 0);
+
+  document.getElementById('rk-stat-customers').textContent = String(openAccounts.length);
+  document.getElementById('rk-stat-qty').textContent = String(totalPendingQty);
+  document.getElementById('rk-stat-due').textContent = '₹' + totalPendingAmount;
+
+  var chipsEl = document.getElementById('rk-customer-chips');
+  if (openAccounts.length === 0) {
+    chipsEl.innerHTML = '<div class="cart-empty" style="padding:10px 0;">No open Ruq_Kar accounts yet. Add Balaji or any customer above.</div>';
+  } else {
+    chipsEl.innerHTML = openAccounts.map(function(acc) {
+      var isSelected = String(acc._id) === String(selectedRuqKarId);
+      return '<button type="button" class="rk-chip ' + (isSelected ? 'selected' : '') + '" data-rk-id="' + acc._id + '">' +
+        '<span>' + acc.customerName + '</span>' +
+        '<span class="rk-chip-amt">₹' + Number(acc.totalAmount || 0) + '</span>' +
+      '</button>';
+    }).join('');
+  }
+
+  var activeAcc = getSelectedRuqKarAccount();
+  var titleEl = document.getElementById('rk-active-title');
+  var itemsEl = document.getElementById('rk-active-items');
+  var settleBtn = document.getElementById('rk-settle-btn');
+  var deleteAccBtn = document.getElementById('rk-delete-acc-btn');
+
+  if (!activeAcc) {
+    titleEl.textContent = 'Select or Add Customer (e.g., Balaji)';
+    itemsEl.innerHTML = '<div class="cart-empty">No customer selected</div>';
+    document.getElementById('rk-active-qty').textContent = '0';
+    document.getElementById('rk-active-total').textContent = '0';
+    settleBtn.disabled = true;
+    deleteAccBtn.disabled = true;
+    return;
+  }
+
+  titleEl.textContent = activeAcc.customerName + (activeAcc.phone ? (' (' + activeAcc.phone + ')') : '');
+  deleteAccBtn.disabled = false;
+
+  if (!activeAcc.items || activeAcc.items.length === 0) {
+    itemsEl.innerHTML = '<div class="cart-empty">Tap menu items to add to ' + activeAcc.customerName + '\'s Ruq_Kar</div>';
+    document.getElementById('rk-active-qty').textContent = '0';
+    document.getElementById('rk-active-total').textContent = '0';
+    settleBtn.disabled = true;
+    return;
+  }
+
+  var html = activeAcc.items.map(function(it, idx) {
+    var subText = Number(it.markdown || 0) > 0
+      ? ('Subtotal: ₹' + it.subtotal + ' <span class="md-tag">(-₹' + it.markdown + ' MD)</span>')
+      : ('Subtotal: ₹' + it.subtotal);
+
+    return '<div class="cart-row">' +
+      '<div class="cart-row-info">' +
+        '<span class="cart-row-title">' + it.name + ' ₹' + it.price + '</span>' +
+        '<span class="cart-row-sub">' + subText + '</span>' +
+      '</div>' +
+      '<div class="qty-controls">' +
+        '<button type="button" class="qty-btn" data-rk-action="dec" data-idx="' + idx + '">-</button>' +
+        '<span class="qty-val">' + it.qty + '</span>' +
+        '<button type="button" class="qty-btn" data-rk-action="inc" data-idx="' + idx + '">+</button>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  itemsEl.innerHTML = html;
+  document.getElementById('rk-active-qty').textContent = String(activeAcc.totalQty || 0);
+  document.getElementById('rk-active-total').textContent = String(activeAcc.totalAmount || 0);
+  settleBtn.disabled = Number(activeAcc.totalQty || 0) <= 0;
+}
+
+function loadRuqKarAccounts() {
+  var localList = getLocalRuqKar();
+  ruqKarAccounts = mergeAccountsWithLocal([], localList);
+  renderRuqKarUI();
+
+  fetch('/api/ruq-kar?status=OPEN')
+    .then(function(res) {
+      if (!res.ok) throw new Error('Fetch failed');
+      return res.json();
+    })
+    .then(function(data) {
+      var serverOpen = data.accounts || [];
+      var localOpen = localList.filter(function(a) { return a.status === 'OPEN'; });
+      ruqKarAccounts = mergeAccountsWithLocal(serverOpen, localOpen);
+      saveLocalRuqKar(ruqKarAccounts);
+      renderRuqKarUI();
+    })
+    .catch(function() {
+      ruqKarAccounts = mergeAccountsWithLocal([], localList.filter(function(a) { return a.status === 'OPEN'; }));
+      renderRuqKarUI();
+    });
+}
+
+function createOrSelectRuqKarCustomer(e) {
+  e.preventDefault();
+  var nameInput = document.getElementById('rk-customer-name');
+  var phoneInput = document.getElementById('rk-customer-phone');
+  var customerName = nameInput.value.trim();
+  var phone = phoneInput.value.trim();
+
+  if (!customerName) {
+    showToast('Enter customer name (e.g., Balaji)');
+    return;
+  }
+
+  var btn = document.getElementById('rk-create-btn');
+  btn.disabled = true;
+
+  fetch('/api/ruq-kar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ customerName: customerName, phone: phone })
+  })
+  .then(function(res) {
+    if (!res.ok) throw new Error('Create failed');
+    return res.json();
+  })
+  .then(function(data) {
+    nameInput.value = '';
+    phoneInput.value = '';
+    if (data.account && data.account._id) {
+      selectedRuqKarId = data.account._id;
+    }
+    showToast('Ruq_Kar ready for ' + customerName);
+    loadRuqKarAccounts();
+  })
+  .catch(function() {
+    var existing = ruqKarAccounts.find(function(a) {
+      return a.status === 'OPEN' && a.customerName.toLowerCase() === customerName.toLowerCase();
+    });
+    if (existing) {
+      if (phone) existing.phone = phone;
+      existing.updatedAt = new Date().toISOString();
+      selectedRuqKarId = existing._id;
+    } else {
+      var newAcc = {
+        _id: 'local_rk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        customerName: customerName,
+        phone: phone,
+        status: 'OPEN',
+        items: [],
+        totalAmount: 0,
+        totalQty: 0,
+        dateStr: getTodayIST(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      ruqKarAccounts.unshift(newAcc);
+      selectedRuqKarId = newAcc._id;
+    }
+    saveLocalRuqKar(ruqKarAccounts);
+    nameInput.value = '';
+    phoneInput.value = '';
+    renderRuqKarUI();
+    showToast('Ruq_Kar saved locally for ' + customerName);
+  })
+  .finally(function() {
+    btn.disabled = false;
+  });
+}
+
+function addItemToSelectedRuqKar(item) {
+  var acc = getSelectedRuqKarAccount();
+  if (!acc) {
+    showToast('Select or add a customer first (e.g., Balaji)');
+    return;
+  }
+
+  var updatedItems = (acc.items || []).map(function(i) { return Object.assign({}, i); });
+  var existing = updatedItems.find(function(i) {
+    return (i.itemId && i.itemId === item.id) || (i.name === item.name && Number(i.price) === Number(item.price));
+  });
+
+  if (existing) {
+    existing.qty += 1;
+    existing.subtotal = Math.max(0, (existing.price * existing.qty) - Number(existing.markdown || 0));
+  } else {
+    updatedItems.push({
+      itemId: item.id,
+      name: item.name,
+      price: item.price,
+      qty: 1,
+      markdown: 0,
+      subtotal: item.price
+    });
+  }
+
+  acc.items = updatedItems;
+  acc.updatedAt = new Date().toISOString();
+  recomputeAccountTotals(acc);
+  saveLocalRuqKar(ruqKarAccounts);
+  renderRuqKarUI();
+  showToast('Added ' + item.name + ' to ' + acc.customerName);
+
+  if (String(acc._id).indexOf('local_rk_') !== 0) {
+    fetch('/api/ruq-kar/' + acc._id + '/items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [{ itemId: item.id, name: item.name, price: item.price, qty: 1, markdown: 0 }]
+      })
+    })
+    .then(function(res) { return res.ok ? res.json() : null; })
+    .then(function(data) {
+      if (data && data.account) {
+        ruqKarAccounts = mergeAccountsWithLocal([data.account], ruqKarAccounts);
+        saveLocalRuqKar(ruqKarAccounts);
+        renderRuqKarUI();
+      }
+    })
+    .catch(function() {});
+  }
+}
+
+function adjustRuqKarItemQty(idx, delta) {
+  var acc = getSelectedRuqKarAccount();
+  if (!acc || !acc.items || !acc.items[idx]) return;
+
+  var target = acc.items[idx];
+  target.qty += delta;
+  if (target.qty <= 0) {
+    acc.items.splice(idx, 1);
+  } else {
+    var gross = target.price * target.qty;
+    if (target.markdown > gross) target.markdown = gross;
+    target.subtotal = Math.max(0, gross - target.markdown);
+  }
+
+  acc.updatedAt = new Date().toISOString();
+  recomputeAccountTotals(acc);
+  saveLocalRuqKar(ruqKarAccounts);
+  renderRuqKarUI();
+
+  if (String(acc._id).indexOf('local_rk_') !== 0) {
+    fetch('/api/ruq-kar/' + acc._id + '/items', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: acc.items })
+    })
+    .then(function(res) { return res.ok ? res.json() : null; })
+    .then(function(data) {
+      if (data && data.account) {
+        ruqKarAccounts = mergeAccountsWithLocal([data.account], ruqKarAccounts);
+        saveLocalRuqKar(ruqKarAccounts);
+        renderRuqKarUI();
+      }
+    })
+    .catch(function() {});
+  }
+}
+
+function settleSelectedRuqKarToLedger() {
+  var acc = getSelectedRuqKarAccount();
+  if (!acc) return;
+  recomputeAccountTotals(acc);
+  if (!acc.items || acc.items.length === 0 || acc.totalQty <= 0) {
+    showToast('No items to settle');
+    return;
+  }
+
+  if (!confirm('Settle ₹' + acc.totalAmount + ' for ' + acc.customerName + ' and add to Ledger?')) {
+    return;
+  }
+
+  var settleBtn = document.getElementById('rk-settle-btn');
+  settleBtn.disabled = true;
+  settleBtn.textContent = 'Settling...';
+
+  var payloadItems = acc.items.map(function(i) {
+    return {
+      id: i.itemId || '',
+      name: i.name,
+      price: i.price,
+      qty: i.qty,
+      markdown: Number(i.markdown || 0),
+      subtotal: Number(i.subtotal || 0)
+    };
+  });
+
+  var isLocalAcc = String(acc._id).indexOf('local_rk_') === 0;
+
+  if (!isLocalAcc) {
+    fetch('/api/ruq-kar/' + acc._id + '/settle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    })
+    .then(function(res) {
+      if (!res.ok) throw new Error('Settle failed');
+      return res.json();
+    })
+    .then(function() {
+      ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
+      saveLocalRuqKar(ruqKarAccounts);
+      selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
+      renderRuqKarUI();
+      showToast('Settled ' + acc.customerName + ' into Ledger!');
+    })
+    .catch(function() {
+      fetch('/api/ledger', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: payloadItems })
+      }).catch(function() {
+        saveLocalEntry(payloadItems);
+      });
+      ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
+      saveLocalRuqKar(ruqKarAccounts);
+      selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
+      renderRuqKarUI();
+      showToast('Added to Ledger & settled!');
+    })
+    .finally(function() {
+      settleBtn.textContent = 'Settle to Ledger';
+      settleBtn.disabled = false;
+    });
+  } else {
+    fetch('/api/ledger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: payloadItems })
+    })
+    .then(function(res) {
+      if (!res.ok) throw new Error('Ledger save failed');
+      return res.json();
+    })
+    .then(function() {
+      showToast('Settled ' + acc.customerName + ' into Ledger!');
+    })
+    .catch(function() {
+      saveLocalEntry(payloadItems);
+      showToast('Added to local Ledger!');
+    })
+    .finally(function() {
+      ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
+      saveLocalRuqKar(ruqKarAccounts);
+      selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
+      renderRuqKarUI();
+      settleBtn.textContent = 'Settle to Ledger';
+      settleBtn.disabled = false;
+    });
+  }
+}
+
+function deleteSelectedRuqKarAccount() {
+  var acc = getSelectedRuqKarAccount();
+  if (!acc) return;
+  if (!confirm('Remove ' + acc.customerName + '\'s Ruq_Kar tab without adding to Ledger?')) return;
+
+  var targetId = acc._id;
+  ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(targetId); });
+  saveLocalRuqKar(ruqKarAccounts);
+  selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
+  renderRuqKarUI();
+  showToast('Removed ' + acc.customerName);
+
+  if (String(targetId).indexOf('local_rk_') !== 0) {
+    fetch('/api/ruq-kar/' + targetId, { method: 'DELETE' }).catch(function() {});
+  }
+}
+
 function switchTab(tab) {
   var posBtn = document.getElementById('tab-pos');
+  var ruqKarBtn = document.getElementById('tab-ruq-kar');
   var ledgerBtn = document.getElementById('tab-ledger');
   var tallyBtn = document.getElementById('tab-tally');
+
   var posView = document.getElementById('pos-view');
+  var ruqKarView = document.getElementById('ruq-kar-view');
   var ledgerView = document.getElementById('ledger-view');
   var tallyView = document.getElementById('tally-view');
 
   posBtn.classList.remove('active');
+  ruqKarBtn.classList.remove('active');
   ledgerBtn.classList.remove('active');
   tallyBtn.classList.remove('active');
+
   posView.classList.remove('active');
+  ruqKarView.classList.remove('active');
   ledgerView.classList.remove('active');
   tallyView.classList.remove('active');
 
   if (tab === 'pos') {
     posBtn.classList.add('active');
     posView.classList.add('active');
+  } else if (tab === 'ruq-kar') {
+    ruqKarBtn.classList.add('active');
+    ruqKarView.classList.add('active');
+    loadRuqKarAccounts();
   } else if (tab === 'tally') {
     tallyBtn.classList.add('active');
     tallyView.classList.add('active');
@@ -1678,11 +2375,14 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('pur-date').value = today;
   document.getElementById('tally-date').value = today;
   renderMenu();
+  renderRuqKarMenu();
   renderCart();
 
   document.getElementById('tab-pos').addEventListener('click', function() { switchTab('pos'); });
+  document.getElementById('tab-ruq-kar').addEventListener('click', function() { switchTab('ruq-kar'); });
   document.getElementById('tab-ledger').addEventListener('click', function() { switchTab('ledger'); });
   document.getElementById('tab-tally').addEventListener('click', function() { switchTab('tally'); });
+
   document.getElementById('clear-btn').addEventListener('click', clearCart);
   document.getElementById('save-btn').addEventListener('click', saveToLedger);
   document.getElementById('filter-date').addEventListener('change', loadLedger);
@@ -1691,6 +2391,25 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('reset-date-btn').addEventListener('click', resetFilters);
   document.getElementById('export-excel-btn').addEventListener('click', exportExcel);
   document.getElementById('purchase-form').addEventListener('submit', addPurchaseEntry);
+
+  document.getElementById('rk-create-form').addEventListener('submit', createOrSelectRuqKarCustomer);
+  document.getElementById('rk-settle-btn').addEventListener('click', settleSelectedRuqKarToLedger);
+  document.getElementById('rk-delete-acc-btn').addEventListener('click', deleteSelectedRuqKarAccount);
+
+  document.getElementById('rk-customer-chips').addEventListener('click', function(e) {
+    var chip = e.target.closest('.rk-chip');
+    if (!chip) return;
+    selectedRuqKarId = chip.getAttribute('data-rk-id');
+    renderRuqKarUI();
+  });
+
+  document.getElementById('rk-active-items').addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-rk-action]');
+    if (!btn) return;
+    var idx = Number(btn.getAttribute('data-idx'));
+    var delta = btn.getAttribute('data-rk-action') === 'inc' ? 1 : -1;
+    adjustRuqKarItemQty(idx, delta);
+  });
 
   document.getElementById('tally-date').addEventListener('change', loadTallySection);
   ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
@@ -1830,6 +2549,7 @@ app.get('/', function(req, res) {
       padding: 4px;
       border-radius: 10px;
       border: 1px solid var(--border);
+      flex-wrap: wrap;
     }
 
     .tab-btn {
@@ -1862,6 +2582,96 @@ app.get('/', function(req, res) {
 
     .view.active {
       display: block;
+    }
+
+    .rk-top-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+    }
+
+    .rk-form {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr auto;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 700px) {
+      .rk-form {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .rk-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .rk-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .rk-chip {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .rk-chip.selected {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .rk-chip-amt {
+      background: var(--surface-light);
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      color: var(--text);
+    }
+
+    .rk-chip.selected .rk-chip-amt {
+      background: var(--accent);
+      color: #000;
+      font-weight: 700;
+    }
+
+    .rk-actions-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    .rk-remove-btn {
+      background: transparent;
+      border: 1px solid var(--danger);
+      color: #fca5a5;
+      padding: 0 12px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .rk-remove-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
     }
 
     .tally-card {
@@ -2454,6 +3264,7 @@ app.get('/', function(req, res) {
     <div class="brand">Daily Sales Ledger</div>
     <div class="tabs">
       <button type="button" id="tab-pos" class="tab-btn active">POS</button>
+      <button type="button" id="tab-ruq-kar" class="tab-btn">Ruq_Kar</button>
       <button type="button" id="tab-ledger" class="tab-btn">Ledger</button>
       <button type="button" id="tab-tally" class="tab-btn">Tally (Cash/UPI)</button>
     </div>
@@ -2477,6 +3288,54 @@ app.get('/', function(req, res) {
             <span>₹<span id="cart-total">0</span></span>
           </div>
           <button type="button" class="save-btn" id="save-btn" disabled>Save to Ledger</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="ruq-kar-view" class="view">
+      <div class="rk-top-bar">
+        <form class="rk-form" id="rk-create-form">
+          <input type="text" id="rk-customer-name" placeholder="Customer name (e.g., Balaji)" required />
+          <input type="text" id="rk-customer-phone" placeholder="Phone / note (optional)" />
+          <button type="submit" id="rk-create-btn" class="pur-submit">Add / Open Tab</button>
+        </form>
+
+        <div class="rk-stats">
+          <div class="stat-box">
+            <div class="stat-label">Open Credit Tabs</div>
+            <div class="stat-value" id="rk-stat-customers">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Pending Units</div>
+            <div class="stat-value" id="rk-stat-qty">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Total Pending Due</div>
+            <div class="stat-value" style="color:#f87171;" id="rk-stat-due">₹0</div>
+          </div>
+        </div>
+
+        <div class="rk-chips" id="rk-customer-chips"></div>
+      </div>
+
+      <div class="pos-layout">
+        <div class="menu-grid" id="rk-menu-grid"></div>
+
+        <div class="cart-panel">
+          <div class="cart-header">
+            <h2 id="rk-active-title">Select or Add Customer</h2>
+          </div>
+          <div class="cart-items" id="rk-active-items">
+            <div class="cart-empty">No customer selected</div>
+          </div>
+          <div class="cart-summary">
+            <span>Due (<span id="rk-active-qty">0</span>)</span>
+            <span>₹<span id="rk-active-total">0</span></span>
+          </div>
+          <div class="rk-actions-row">
+            <button type="button" class="save-btn" id="rk-settle-btn" disabled>Settle to Ledger</button>
+            <button type="button" class="rk-remove-btn" id="rk-delete-acc-btn" disabled>Drop</button>
+          </div>
         </div>
       </div>
     </section>
