@@ -164,7 +164,7 @@ function getISTDateString(date) {
 function getISTTimeString(date) {
   var d = new Date(date);
   var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
-  return istTime.toISOString().slice(11, 16); // HH:MM
+  return istTime.toISOString().slice(11, 16);
 }
 
 function shiftDateStr(dateStr, deltaDays) {
@@ -176,7 +176,7 @@ function shiftDateStr(dateStr, deltaDays) {
 function getMonSunWeekRange(dateStr) {
   var parts = dateStr.split('-').map(Number);
   var utcDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-  var dayOfWeek = utcDate.getUTCDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
+  var dayOfWeek = utcDate.getUTCDay();
   var daysSinceMonday = (dayOfWeek + 6) % 7;
   var start = shiftDateStr(dateStr, -daysSinceMonday);
   var end = shiftDateStr(start, 6);
@@ -695,7 +695,6 @@ app.delete('/api/ledger/:id', async function(req, res) {
   }
 });
 
-// Export Colourful Excel with Mon-Sun Weekly Profit, Growth & Purchases
 app.get('/api/ledger/export', async function(req, res) {
   try {
     var filter = {};
@@ -763,7 +762,6 @@ app.get('/api/ledger/export', async function(req, res) {
     workbook.creator = 'Daily Sales Ledger';
     workbook.created = new Date();
 
-    // Sheet 1: KPIs & Item Summary
     var summarySheet = workbook.addWorksheet('KPIs & Summary', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -894,7 +892,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    // Sheet 2: Detailed Ledger
     var ledgerSheet = workbook.addWorksheet('Detailed Ledger', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -982,7 +979,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    // Sheet 3: Purchase Book
     var purSheet = workbook.addWorksheet('Purchase Book', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1037,28 +1033,10 @@ app.get('/api/ledger/export', async function(req, res) {
 });
 
 app.get('/app.js', function(req, res) {
-  res.type('application/javascript');
-  res.send(`
-var MENU_ITEMS = [
-  { id: 'cutting chai-6', name: 'Cutting Chai', price: 6 },
-  { id: 'some chai-10', name: 'Some Chai', price: 10 },
-  { id: 'full chai-12', name: 'Full Chai', price: 12 },
-  { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
-  { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
-  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
-  { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
-  { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
-  { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
-  { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45 },
-  { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50 },
-  { id: 'cookie-5', name: 'Cookie', price: 5 },
-  { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
-  { id: 'cigarette-10', name: 'Cigarette', price: 10 },
-  { id: 'cigarette-15', name: 'Cigarette', price: 15 },
-  { id: 'pani-10', name: 'Pani', price: 10 },
-  { id: 'pani-20', name: 'Pani', price: 20 }
-];
-
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.send(
+    'var MENU_ITEMS = ' + JSON.stringify(MENU_ITEMS) + ';\n' +
+    `
 var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var PURCHASE_STORAGE_KEY = 'cafe_purchase_book_v1';
 var TALLY_STORAGE_KEY = 'cafe_cash_upi_tally_v1';
@@ -1068,6 +1046,15 @@ var cart = {};
 var activeMdItemId = null;
 var ruqKarAccounts = [];
 var selectedRuqKarId = null;
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function setText(id, text) {
+  var el = byId(id);
+  if (el) el.textContent = text;
+}
 
 function getItemSubtotal(item) {
   var gross = Number(item.price || 0) * Number(item.qty || 0);
@@ -1265,8 +1252,8 @@ function mergeAccountsWithLocal(serverList, localList) {
   });
 }
 
-function renderMenu() {
-  var menuGrid = document.getElementById('menu-grid');
+function renderMenuInto(containerId, onSelect) {
+  var menuGrid = byId(containerId);
   if (!menuGrid) return;
   menuGrid.innerHTML = '';
 
@@ -1276,27 +1263,18 @@ function renderMenu() {
     btn.className = 'item-btn';
     btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
     btn.addEventListener('click', function() {
-      addToCart(item);
+      onSelect(item);
     });
     menuGrid.appendChild(btn);
   });
 }
 
-function renderRuqKarMenu() {
-  var grid = document.getElementById('rk-menu-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
+function renderMenu() {
+  renderMenuInto('menu-grid', addToCart);
+}
 
-  MENU_ITEMS.forEach(function(item) {
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'item-btn';
-    btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
-    btn.addEventListener('click', function() {
-      addItemToSelectedRuqKar(item);
-    });
-    grid.appendChild(btn);
-  });
+function renderRuqKarMenu() {
+  renderMenuInto('rk-menu-grid', addItemToSelectedRuqKar);
 }
 
 function addToCart(item) {
@@ -1336,9 +1314,8 @@ function openMdModal(id) {
   var gross = item.price * item.qty;
   var curMd = Number(item.markdown || 0);
 
-  document.getElementById('md-modal-title').textContent = 'Markdown: ' + item.name + ' ₹' + item.price;
-  document.getElementById('md-modal-meta').textContent =
-    'Gross: ₹' + gross + ' | Current MD: ₹' + curMd + ' | Tap 1–10 to apply';
+  setText('md-modal-title', 'Markdown: ' + item.name + ' ₹' + item.price);
+  setText('md-modal-meta', 'Gross: ₹' + gross + ' | Current MD: ₹' + curMd + ' | Tap 1–10 to apply');
 
   var numBtns = document.querySelectorAll('.md-num-btn');
   numBtns.forEach(function(btn) {
@@ -1347,12 +1324,14 @@ function openMdModal(id) {
     btn.disabled = val > gross;
   });
 
-  document.getElementById('md-modal-backdrop').classList.add('open');
+  var backdrop = byId('md-modal-backdrop');
+  if (backdrop) backdrop.classList.add('open');
 }
 
 function closeMdModal() {
   activeMdItemId = null;
-  document.getElementById('md-modal-backdrop').classList.remove('open');
+  var backdrop = byId('md-modal-backdrop');
+  if (backdrop) backdrop.classList.remove('open');
 }
 
 function applyMarkdownValue(val) {
@@ -1378,14 +1357,15 @@ function clearCart() {
 }
 
 function renderCart() {
-  var container = document.getElementById('cart-items');
-  var saveBtn = document.getElementById('save-btn');
-  var keys = Object.keys(cart);
+  var container = byId('cart-items');
+  var saveBtn = byId('save-btn');
+  if (!container || !saveBtn) return;
 
+  var keys = Object.keys(cart);
   if (keys.length === 0) {
     container.innerHTML = '<div class="cart-empty">Tap any item to add</div>';
-    document.getElementById('cart-qty').textContent = '0';
-    document.getElementById('cart-total').textContent = '0';
+    setText('cart-qty', '0');
+    setText('cart-total', '0');
     saveBtn.disabled = true;
     return;
   }
@@ -1423,8 +1403,8 @@ function renderCart() {
   });
 
   container.innerHTML = html;
-  document.getElementById('cart-qty').textContent = String(totalQty);
-  document.getElementById('cart-total').textContent = String(totalAmount);
+  setText('cart-qty', String(totalQty));
+  setText('cart-total', String(totalAmount));
   saveBtn.disabled = false;
 }
 
@@ -1444,9 +1424,11 @@ function saveToLedger() {
     };
   });
 
-  var saveBtn = document.getElementById('save-btn');
-  saveBtn.disabled = true;
-  saveBtn.textContent = 'Saving...';
+  var saveBtn = byId('save-btn');
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
+  }
 
   fetch('/api/ledger', {
     method: 'POST',
@@ -1467,8 +1449,10 @@ function saveToLedger() {
     showToast('Saved locally (DB offline)');
   })
   .finally(function() {
-    saveBtn.textContent = 'Save to Ledger';
-    saveBtn.disabled = Object.keys(cart).length === 0;
+    if (saveBtn) {
+      saveBtn.textContent = 'Save to Ledger';
+      saveBtn.disabled = Object.keys(cart).length === 0;
+    }
   });
 }
 
@@ -1486,47 +1470,48 @@ function renderRuqKarUI() {
   var totalPendingAmount = openAccounts.reduce(function(sum, a) { return sum + Number(a.totalAmount || 0); }, 0);
   var totalPendingQty = openAccounts.reduce(function(sum, a) { return sum + Number(a.totalQty || 0); }, 0);
 
-  document.getElementById('rk-stat-customers').textContent = String(openAccounts.length);
-  document.getElementById('rk-stat-qty').textContent = String(totalPendingQty);
-  document.getElementById('rk-stat-due').textContent = '₹' + totalPendingAmount;
+  setText('rk-stat-customers', String(openAccounts.length));
+  setText('rk-stat-qty', String(totalPendingQty));
+  setText('rk-stat-due', '₹' + totalPendingAmount);
 
-  var chipsEl = document.getElementById('rk-customer-chips');
-  if (openAccounts.length === 0) {
-    chipsEl.innerHTML = '<div class="cart-empty" style="padding:10px 0;">No open Ruq_Kar accounts yet. Add Balaji or any customer above.</div>';
-  } else {
-    chipsEl.innerHTML = openAccounts.map(function(acc) {
-      var isSelected = String(acc._id) === String(selectedRuqKarId);
-      return '<button type="button" class="rk-chip ' + (isSelected ? 'selected' : '') + '" data-rk-id="' + acc._id + '">' +
-        '<span>' + acc.customerName + '</span>' +
-        '<span class="rk-chip-amt">₹' + Number(acc.totalAmount || 0) + '</span>' +
-      '</button>';
-    }).join('');
+  var chipsEl = byId('rk-customer-chips');
+  if (chipsEl) {
+    if (openAccounts.length === 0) {
+      chipsEl.innerHTML = '<div class="cart-empty" style="padding:10px 0;">No open Ruq_Kar accounts yet. Add Balaji or any customer above.</div>';
+    } else {
+      chipsEl.innerHTML = openAccounts.map(function(acc) {
+        var isSelected = String(acc._id) === String(selectedRuqKarId);
+        return '<button type="button" class="rk-chip ' + (isSelected ? 'selected' : '') + '" data-rk-id="' + acc._id + '">' +
+          '<span>' + acc.customerName + '</span>' +
+          '<span class="rk-chip-amt">₹' + Number(acc.totalAmount || 0) + '</span>' +
+        '</button>';
+      }).join('');
+    }
   }
 
   var activeAcc = getSelectedRuqKarAccount();
-  var titleEl = document.getElementById('rk-active-title');
-  var itemsEl = document.getElementById('rk-active-items');
-  var settleBtn = document.getElementById('rk-settle-btn');
-  var deleteAccBtn = document.getElementById('rk-delete-acc-btn');
+  var itemsEl = byId('rk-active-items');
+  var settleBtn = byId('rk-settle-btn');
+  var deleteAccBtn = byId('rk-delete-acc-btn');
 
   if (!activeAcc) {
-    titleEl.textContent = 'Select or Add Customer (e.g., Balaji)';
-    itemsEl.innerHTML = '<div class="cart-empty">No customer selected</div>';
-    document.getElementById('rk-active-qty').textContent = '0';
-    document.getElementById('rk-active-total').textContent = '0';
-    settleBtn.disabled = true;
-    deleteAccBtn.disabled = true;
+    setText('rk-active-title', 'Select or Add Customer (e.g., Balaji)');
+    if (itemsEl) itemsEl.innerHTML = '<div class="cart-empty">No customer selected</div>';
+    setText('rk-active-qty', '0');
+    setText('rk-active-total', '0');
+    if (settleBtn) settleBtn.disabled = true;
+    if (deleteAccBtn) deleteAccBtn.disabled = true;
     return;
   }
 
-  titleEl.textContent = activeAcc.customerName + (activeAcc.phone ? (' (' + activeAcc.phone + ')') : '');
-  deleteAccBtn.disabled = false;
+  setText('rk-active-title', activeAcc.customerName + (activeAcc.phone ? (' (' + activeAcc.phone + ')') : ''));
+  if (deleteAccBtn) deleteAccBtn.disabled = false;
 
   if (!activeAcc.items || activeAcc.items.length === 0) {
-    itemsEl.innerHTML = '<div class="cart-empty">Tap menu items to add to ' + activeAcc.customerName + '\'s Ruq_Kar</div>';
-    document.getElementById('rk-active-qty').textContent = '0';
-    document.getElementById('rk-active-total').textContent = '0';
-    settleBtn.disabled = true;
+    if (itemsEl) itemsEl.innerHTML = '<div class="cart-empty">Tap menu items to add to ' + activeAcc.customerName + '\\'s Ruq_Kar</div>';
+    setText('rk-active-qty', '0');
+    setText('rk-active-total', '0');
+    if (settleBtn) settleBtn.disabled = true;
     return;
   }
 
@@ -1548,10 +1533,10 @@ function renderRuqKarUI() {
     '</div>';
   }).join('');
 
-  itemsEl.innerHTML = html;
-  document.getElementById('rk-active-qty').textContent = String(activeAcc.totalQty || 0);
-  document.getElementById('rk-active-total').textContent = String(activeAcc.totalAmount || 0);
-  settleBtn.disabled = Number(activeAcc.totalQty || 0) <= 0;
+  if (itemsEl) itemsEl.innerHTML = html;
+  setText('rk-active-qty', String(activeAcc.totalQty || 0));
+  setText('rk-active-total', String(activeAcc.totalAmount || 0));
+  if (settleBtn) settleBtn.disabled = Number(activeAcc.totalQty || 0) <= 0;
 }
 
 function loadRuqKarAccounts() {
@@ -1579,18 +1564,18 @@ function loadRuqKarAccounts() {
 
 function createOrSelectRuqKarCustomer(e) {
   e.preventDefault();
-  var nameInput = document.getElementById('rk-customer-name');
-  var phoneInput = document.getElementById('rk-customer-phone');
-  var customerName = nameInput.value.trim();
-  var phone = phoneInput.value.trim();
+  var nameInput = byId('rk-customer-name');
+  var phoneInput = byId('rk-customer-phone');
+  var customerName = nameInput ? nameInput.value.trim() : '';
+  var phone = phoneInput ? phoneInput.value.trim() : '';
 
   if (!customerName) {
     showToast('Enter customer name (e.g., Balaji)');
     return;
   }
 
-  var btn = document.getElementById('rk-create-btn');
-  btn.disabled = true;
+  var btn = byId('rk-create-btn');
+  if (btn) btn.disabled = true;
 
   fetch('/api/ruq-kar', {
     method: 'POST',
@@ -1602,8 +1587,8 @@ function createOrSelectRuqKarCustomer(e) {
     return res.json();
   })
   .then(function(data) {
-    nameInput.value = '';
-    phoneInput.value = '';
+    if (nameInput) nameInput.value = '';
+    if (phoneInput) phoneInput.value = '';
     if (data.account && data.account._id) {
       selectedRuqKarId = data.account._id;
     }
@@ -1635,13 +1620,13 @@ function createOrSelectRuqKarCustomer(e) {
       selectedRuqKarId = newAcc._id;
     }
     saveLocalRuqKar(ruqKarAccounts);
-    nameInput.value = '';
-    phoneInput.value = '';
+    if (nameInput) nameInput.value = '';
+    if (phoneInput) phoneInput.value = '';
     renderRuqKarUI();
     showToast('Ruq_Kar saved locally for ' + customerName);
   })
   .finally(function() {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   });
 }
 
@@ -1748,9 +1733,11 @@ function settleSelectedRuqKarToLedger() {
     return;
   }
 
-  var settleBtn = document.getElementById('rk-settle-btn');
-  settleBtn.disabled = true;
-  settleBtn.textContent = 'Settling...';
+  var settleBtn = byId('rk-settle-btn');
+  if (settleBtn) {
+    settleBtn.disabled = true;
+    settleBtn.textContent = 'Settling...';
+  }
 
   var payloadItems = acc.items.map(function(i) {
     return {
@@ -1765,6 +1752,17 @@ function settleSelectedRuqKarToLedger() {
 
   var isLocalAcc = String(acc._id).indexOf('local_rk_') === 0;
 
+  function finishSettle() {
+    ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
+    saveLocalRuqKar(ruqKarAccounts);
+    selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
+    renderRuqKarUI();
+    if (settleBtn) {
+      settleBtn.textContent = 'Settle to Ledger';
+      settleBtn.disabled = false;
+    }
+  }
+
   if (!isLocalAcc) {
     fetch('/api/ruq-kar/' + acc._id + '/settle', {
       method: 'POST',
@@ -1775,10 +1773,7 @@ function settleSelectedRuqKarToLedger() {
       return res.json();
     })
     .then(function() {
-      ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
-      saveLocalRuqKar(ruqKarAccounts);
-      selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
-      renderRuqKarUI();
+      finishSettle();
       showToast('Settled ' + acc.customerName + ' into Ledger!');
     })
     .catch(function() {
@@ -1789,15 +1784,8 @@ function settleSelectedRuqKarToLedger() {
       }).catch(function() {
         saveLocalEntry(payloadItems);
       });
-      ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
-      saveLocalRuqKar(ruqKarAccounts);
-      selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
-      renderRuqKarUI();
+      finishSettle();
       showToast('Added to Ledger & settled!');
-    })
-    .finally(function() {
-      settleBtn.textContent = 'Settle to Ledger';
-      settleBtn.disabled = false;
     });
   } else {
     fetch('/api/ledger', {
@@ -1810,19 +1798,13 @@ function settleSelectedRuqKarToLedger() {
       return res.json();
     })
     .then(function() {
+      finishSettle();
       showToast('Settled ' + acc.customerName + ' into Ledger!');
     })
     .catch(function() {
       saveLocalEntry(payloadItems);
+      finishSettle();
       showToast('Added to local Ledger!');
-    })
-    .finally(function() {
-      ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
-      saveLocalRuqKar(ruqKarAccounts);
-      selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
-      renderRuqKarUI();
-      settleBtn.textContent = 'Settle to Ledger';
-      settleBtn.disabled = false;
     });
   }
 }
@@ -1830,7 +1812,7 @@ function settleSelectedRuqKarToLedger() {
 function deleteSelectedRuqKarAccount() {
   var acc = getSelectedRuqKarAccount();
   if (!acc) return;
-  if (!confirm('Remove ' + acc.customerName + '\'s Ruq_Kar tab without adding to Ledger?')) return;
+  if (!confirm('Remove ' + acc.customerName + '\\'s Ruq_Kar tab without adding to Ledger?')) return;
 
   var targetId = acc._id;
   ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(targetId); });
@@ -1845,71 +1827,65 @@ function deleteSelectedRuqKarAccount() {
 }
 
 function switchTab(tab) {
-  var posBtn = document.getElementById('tab-pos');
-  var ruqKarBtn = document.getElementById('tab-ruq-kar');
-  var ledgerBtn = document.getElementById('tab-ledger');
-  var tallyBtn = document.getElementById('tab-tally');
+  var map = {
+    'pos': { btn: 'tab-pos', view: 'pos-view' },
+    'ruq-kar': { btn: 'tab-ruq-kar', view: 'ruq-kar-view' },
+    'ledger': { btn: 'tab-ledger', view: 'ledger-view' },
+    'tally': { btn: 'tab-tally', view: 'tally-view' }
+  };
 
-  var posView = document.getElementById('pos-view');
-  var ruqKarView = document.getElementById('ruq-kar-view');
-  var ledgerView = document.getElementById('ledger-view');
-  var tallyView = document.getElementById('tally-view');
+  Object.keys(map).forEach(function(key) {
+    var btn = byId(map[key].btn);
+    var view = byId(map[key].view);
+    if (btn) btn.classList.remove('active');
+    if (view) view.classList.remove('active');
+  });
 
-  posBtn.classList.remove('active');
-  ruqKarBtn.classList.remove('active');
-  ledgerBtn.classList.remove('active');
-  tallyBtn.classList.remove('active');
+  var active = map[tab] || map['pos'];
+  var activeBtn = byId(active.btn);
+  var activeView = byId(active.view);
+  if (activeBtn) activeBtn.classList.add('active');
+  if (activeView) activeView.classList.add('active');
 
-  posView.classList.remove('active');
-  ruqKarView.classList.remove('active');
-  ledgerView.classList.remove('active');
-  tallyView.classList.remove('active');
-
-  if (tab === 'pos') {
-    posBtn.classList.add('active');
-    posView.classList.add('active');
-  } else if (tab === 'ruq-kar') {
-    ruqKarBtn.classList.add('active');
-    ruqKarView.classList.add('active');
+  if (tab === 'ruq-kar') {
     loadRuqKarAccounts();
   } else if (tab === 'tally') {
-    tallyBtn.classList.add('active');
-    tallyView.classList.add('active');
     loadTallySection();
-  } else {
-    ledgerBtn.classList.add('active');
-    ledgerView.classList.add('active');
+  } else if (tab === 'ledger') {
     loadLedger();
   }
 }
 
 function getTallyDate() {
-  var el = document.getElementById('tally-date');
+  var el = byId('tally-date');
   return (el && el.value) ? el.value : getTodayIST();
 }
 
 function recalculateTallyUI() {
-  var openingCash = parseFloat(document.getElementById('tally-opening-cash').value) || 0;
-  var cashCounted = parseFloat(document.getElementById('tally-cash-counted').value) || 0;
-  var upiReceived = parseFloat(document.getElementById('tally-upi-received').value) || 0;
-  var expectedSales = parseFloat(document.getElementById('tally-expected-sales').getAttribute('data-val')) || 0;
+  var openingCash = parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0;
+  var cashCounted = parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0;
+  var upiReceived = parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0;
+  var expEl = byId('tally-expected-sales');
+  var expectedSales = parseFloat(expEl && expEl.getAttribute('data-val')) || 0;
 
   var netCashCollection = cashCounted - openingCash;
   var totalCollected = netCashCollection + upiReceived;
   var diff = totalCollected - expectedSales;
 
-  document.getElementById('tally-net-cash').textContent = '₹' + netCashCollection.toFixed(2);
-  document.getElementById('tally-total-collected').textContent = '₹' + totalCollected.toFixed(2);
+  setText('tally-net-cash', '₹' + netCashCollection.toFixed(2));
+  setText('tally-total-collected', '₹' + totalCollected.toFixed(2));
 
-  var diffEl = document.getElementById('tally-difference');
-  var sign = diff > 0 ? '+' : '';
-  diffEl.textContent = sign + '₹' + diff.toFixed(2);
-  if (Math.abs(diff) < 0.01) {
-    diffEl.style.color = '#10b981';
-  } else if (diff > 0) {
-    diffEl.style.color = '#38bdf8';
-  } else {
-    diffEl.style.color = '#ef4444';
+  var diffEl = byId('tally-difference');
+  if (diffEl) {
+    var sign = diff > 0 ? '+' : '';
+    diffEl.textContent = sign + '₹' + diff.toFixed(2);
+    if (Math.abs(diff) < 0.01) {
+      diffEl.style.color = '#10b981';
+    } else if (diff > 0) {
+      diffEl.style.color = '#38bdf8';
+    } else {
+      diffEl.style.color = '#ef4444';
+    }
   }
 }
 
@@ -1924,15 +1900,19 @@ function loadTallySection() {
       var serverEntries = data.entries || [];
       var serverSalesSum = serverEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);
       var totalSales = serverSalesSum + localSalesSum;
-      var expEl = document.getElementById('tally-expected-sales');
-      expEl.setAttribute('data-val', String(totalSales));
-      expEl.textContent = '₹' + totalSales.toFixed(2);
+      var expEl = byId('tally-expected-sales');
+      if (expEl) {
+        expEl.setAttribute('data-val', String(totalSales));
+        expEl.textContent = '₹' + totalSales.toFixed(2);
+      }
       recalculateTallyUI();
     })
     .catch(function() {
-      var expEl = document.getElementById('tally-expected-sales');
-      expEl.setAttribute('data-val', String(localSalesSum));
-      expEl.textContent = '₹' + localSalesSum.toFixed(2);
+      var expEl = byId('tally-expected-sales');
+      if (expEl) {
+        expEl.setAttribute('data-val', String(localSalesSum));
+        expEl.textContent = '₹' + localSalesSum.toFixed(2);
+      }
       recalculateTallyUI();
     });
 
@@ -1943,17 +1923,17 @@ function loadTallySection() {
     .then(function(res) { return res.ok ? res.json() : { tally: null }; })
     .then(function(data) {
       var t = data.tally || fallbackTally;
-      document.getElementById('tally-opening-cash').value = t ? (t.openingCash || 0) : '';
-      document.getElementById('tally-cash-counted').value = t ? (t.cashCounted || 0) : '';
-      document.getElementById('tally-upi-received').value = t ? (t.upiReceived || 0) : '';
-      document.getElementById('tally-note').value = t ? (t.note || '') : '';
+      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = t ? (t.openingCash || 0) : '';
+      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = t ? (t.cashCounted || 0) : '';
+      if (byId('tally-upi-received')) byId('tally-upi-received').value = t ? (t.upiReceived || 0) : '';
+      if (byId('tally-note')) byId('tally-note').value = t ? (t.note || '') : '';
       recalculateTallyUI();
     })
     .catch(function() {
-      document.getElementById('tally-opening-cash').value = fallbackTally ? (fallbackTally.openingCash || 0) : '';
-      document.getElementById('tally-cash-counted').value = fallbackTally ? (fallbackTally.cashCounted || 0) : '';
-      document.getElementById('tally-upi-received').value = fallbackTally ? (fallbackTally.upiReceived || 0) : '';
-      document.getElementById('tally-note').value = fallbackTally ? (fallbackTally.note || '') : '';
+      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = fallbackTally ? (fallbackTally.openingCash || 0) : '';
+      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = fallbackTally ? (fallbackTally.cashCounted || 0) : '';
+      if (byId('tally-upi-received')) byId('tally-upi-received').value = fallbackTally ? (fallbackTally.upiReceived || 0) : '';
+      if (byId('tally-note')) byId('tally-note').value = fallbackTally ? (fallbackTally.note || '') : '';
       recalculateTallyUI();
     });
 }
@@ -1963,15 +1943,17 @@ function saveTallySection(e) {
   var dateStr = getTallyDate();
   var payload = {
     dateStr: dateStr,
-    openingCash: parseFloat(document.getElementById('tally-opening-cash').value) || 0,
-    cashCounted: parseFloat(document.getElementById('tally-cash-counted').value) || 0,
-    upiReceived: parseFloat(document.getElementById('tally-upi-received').value) || 0,
-    note: document.getElementById('tally-note').value.trim()
+    openingCash: parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0,
+    cashCounted: parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0,
+    upiReceived: parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0,
+    note: byId('tally-note') ? byId('tally-note').value.trim() : ''
   };
 
-  var btn = document.getElementById('tally-save-btn');
-  btn.disabled = true;
-  btn.textContent = 'Saving...';
+  var btn = byId('tally-save-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Saving...';
+  }
 
   fetch('/api/tally', {
     method: 'POST',
@@ -1993,69 +1975,73 @@ function saveTallySection(e) {
     recalculateTallyUI();
   })
   .finally(function() {
-    btn.disabled = false;
-    btn.textContent = 'Save Tally';
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Save Tally';
+    }
   });
 }
 
 function resetFilters() {
-  document.getElementById('filter-date').value = '';
-  document.getElementById('filter-from-time').value = '';
-  document.getElementById('filter-to-time').value = '';
+  if (byId('filter-date')) byId('filter-date').value = '';
+  if (byId('filter-from-time')) byId('filter-from-time').value = '';
+  if (byId('filter-to-time')) byId('filter-to-time').value = '';
   loadLedger();
 }
 
 function renderLedgerRows(entries) {
   var totalRevenue = 0;
   var totalQty = 0;
-  var tbody = document.getElementById('ledger-body');
+  var tbody = byId('ledger-body');
 
-  if (!entries || entries.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this period.</td></tr>';
-  } else {
-    tbody.innerHTML = entries.map(function(entry) {
-      totalRevenue += Number(entry.totalAmount || 0);
-      totalQty += Number(entry.totalQty || 0);
+  if (tbody) {
+    if (!entries || entries.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this period.</td></tr>';
+    } else {
+      tbody.innerHTML = entries.map(function(entry) {
+        totalRevenue += Number(entry.totalAmount || 0);
+        totalQty += Number(entry.totalQty || 0);
 
-      var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        day: '2-digit',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-      });
+        var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true
+        });
 
-      var pills = (entry.items || []).map(function(i) {
-        var md = Number(i.markdown || 0);
-        var mdBadge = md > 0 ? (' <strong style="color:#fbbf24;">(-₹' + md + ' MD)</strong>') : '';
-        return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + mdBadge + ' = ₹' + i.subtotal + '</span>';
+        var pills = (entry.items || []).map(function(i) {
+          var md = Number(i.markdown || 0);
+          var mdBadge = md > 0 ? (' <strong style="color:#fbbf24;">(-₹' + md + ' MD)</strong>') : '';
+          return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + mdBadge + ' = ₹' + i.subtotal + '</span>';
+        }).join('');
+
+        return '<tr>' +
+          '<td style="white-space:nowrap;">' + timeStr + '</td>' +
+          '<td><div class="item-pills">' + pills + '</div></td>' +
+          '<td><strong>' + entry.totalQty + '</strong></td>' +
+          '<td style="color:#f59e0b;font-weight:700;">₹' + entry.totalAmount + '</td>' +
+          '<td><button type="button" class="del-btn" data-id="' + entry._id + '">Delete</button></td>' +
+        '</tr>';
       }).join('');
-
-      return '<tr>' +
-        '<td style="white-space:nowrap;">' + timeStr + '</td>' +
-        '<td><div class="item-pills">' + pills + '</div></td>' +
-        '<td><strong>' + entry.totalQty + '</strong></td>' +
-        '<td style="color:#f59e0b;font-weight:700;">₹' + entry.totalAmount + '</td>' +
-        '<td><button type="button" class="del-btn" data-id="' + entry._id + '">Delete</button></td>' +
-      '</tr>';
-    }).join('');
+    }
   }
 
   var billCount = entries ? entries.length : 0;
   var abv = billCount > 0 ? (totalRevenue / billCount).toFixed(2) : '0.00';
   var upt = billCount > 0 ? (totalQty / billCount).toFixed(2) : '0.00';
 
-  document.getElementById('stat-entries').textContent = String(billCount);
-  document.getElementById('stat-qty').textContent = String(totalQty);
-  document.getElementById('stat-revenue').textContent = String(totalRevenue);
-  document.getElementById('stat-abv').textContent = String(abv);
-  document.getElementById('stat-upt').textContent = String(upt);
+  setText('stat-entries', String(billCount));
+  setText('stat-qty', String(totalQty));
+  setText('stat-revenue', String(totalRevenue));
+  setText('stat-abv', String(abv));
+  setText('stat-upt', String(upt));
 }
 
 function applyGrowthStat(elId, obj) {
-  var el = document.getElementById(elId);
-  if (!el) return;
+  var el = byId(elId);
+  if (!el || !obj) return;
   el.textContent = obj.label;
   if (obj.status === 'Up') el.style.color = '#10b981';
   else if (obj.status === 'Down') el.style.color = '#ef4444';
@@ -2063,7 +2049,7 @@ function applyGrowthStat(elId, obj) {
 }
 
 function applyProfitStat(elId, netProfit) {
-  var el = document.getElementById(elId);
+  var el = byId(elId);
   if (!el) return;
   var val = Number(netProfit || 0);
   var sign = val > 0 ? '+' : '';
@@ -2074,9 +2060,9 @@ function applyProfitStat(elId, netProfit) {
 }
 
 function loadGrowthAndProfit(combinedSales) {
-  var dateVal = document.getElementById('filter-date').value;
-  var fromTime = document.getElementById('filter-from-time').value;
-  var toTime = document.getElementById('filter-to-time').value;
+  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
+  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
+  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
   var anchorDate = dateVal || getTodayIST();
   var monSunWeek = getMonSunWeekRangeClient(anchorDate);
 
@@ -2097,7 +2083,6 @@ function loadGrowthAndProfit(combinedSales) {
         return true;
       });
       var localPur = getLocalPurchases();
-
       var curM = shiftDateStrClient(anchorDate, -29);
 
       var addLocalSalesD = 0, addLocalSalesW = 0, addLocalSalesM = 0;
@@ -2118,9 +2103,9 @@ function loadGrowthAndProfit(combinedSales) {
         if (d >= curM && d <= anchorDate) addLocalPurM += a;
       });
 
-      var dProfit = (data.profit.daily.netProfit || 0) + addLocalSalesD - addLocalPurD;
-      var wProfit = (data.profit.weekly.netProfit || 0) + addLocalSalesW - addLocalPurW;
-      var mProfit = (data.profit.monthly.netProfit || 0) + addLocalSalesM - addLocalPurM;
+      var dProfit = ((data.profit && data.profit.daily && data.profit.daily.netProfit) || 0) + addLocalSalesD - addLocalPurD;
+      var wProfit = ((data.profit && data.profit.weekly && data.profit.weekly.netProfit) || 0) + addLocalSalesW - addLocalPurW;
+      var mProfit = ((data.profit && data.profit.monthly && data.profit.monthly.netProfit) || 0) + addLocalSalesM - addLocalPurM;
 
       applyProfitStat('stat-profit-daily', dProfit);
       applyProfitStat('stat-profit-weekly', wProfit);
@@ -2170,30 +2155,32 @@ function loadGrowthAndProfit(combinedSales) {
 }
 
 function renderPurchaseRows(purchases) {
-  var tbody = document.getElementById('purchase-body');
+  var tbody = byId('purchase-body');
   var totalPur = 0;
 
-  if (!purchases || purchases.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:18px;">No raw purchases recorded for this period.</td></tr>';
-  } else {
-    tbody.innerHTML = purchases.map(function(p) {
-      var amt = Number(p.amount || 0);
-      totalPur += amt;
-      return '<tr>' +
-        '<td style="white-space:nowrap;">' + p.dateStr + '</td>' +
-        '<td><strong>' + p.rawName + '</strong></td>' +
-        '<td style="color:#94a3b8;">' + (p.note || '-') + '</td>' +
-        '<td style="color:#f87171;font-weight:700;">₹' + amt + '</td>' +
-        '<td><button type="button" class="del-btn" data-pur-id="' + p._id + '">Delete</button></td>' +
-      '</tr>';
-    }).join('');
+  if (tbody) {
+    if (!purchases || purchases.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:18px;">No raw purchases recorded for this period.</td></tr>';
+    } else {
+      tbody.innerHTML = purchases.map(function(p) {
+        var amt = Number(p.amount || 0);
+        totalPur += amt;
+        return '<tr>' +
+          '<td style="white-space:nowrap;">' + p.dateStr + '</td>' +
+          '<td><strong>' + p.rawName + '</strong></td>' +
+          '<td style="color:#94a3b8;">' + (p.note || '-') + '</td>' +
+          '<td style="color:#f87171;font-weight:700;">₹' + amt + '</td>' +
+          '<td><button type="button" class="del-btn" data-pur-id="' + p._id + '">Delete</button></td>' +
+        '</tr>';
+      }).join('');
+    }
   }
 
-  document.getElementById('stat-purchases').textContent = String(totalPur);
+  setText('stat-purchases', String(totalPur));
 }
 
 function loadPurchases() {
-  var dateVal = document.getElementById('filter-date').value;
+  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
   var query = dateVal ? ('?date=' + encodeURIComponent(dateVal)) : '';
 
   var localPur = getLocalPurchases().filter(function(p) {
@@ -2221,23 +2208,23 @@ function loadPurchases() {
 
 function addPurchaseEntry(e) {
   e.preventDefault();
-  var nameInput = document.getElementById('pur-raw-name');
-  var amtInput = document.getElementById('pur-amount');
-  var noteInput = document.getElementById('pur-note');
-  var dateInput = document.getElementById('pur-date');
+  var nameInput = byId('pur-raw-name');
+  var amtInput = byId('pur-amount');
+  var noteInput = byId('pur-note');
+  var dateInput = byId('pur-date');
 
-  var rawName = nameInput.value.trim();
-  var amount = parseFloat(amtInput.value);
-  var note = noteInput.value.trim();
-  var dateStr = dateInput.value || document.getElementById('filter-date').value || getTodayIST();
+  var rawName = nameInput ? nameInput.value.trim() : '';
+  var amount = amtInput ? parseFloat(amtInput.value) : NaN;
+  var note = noteInput ? noteInput.value.trim() : '';
+  var dateStr = (dateInput && dateInput.value) || (byId('filter-date') && byId('filter-date').value) || getTodayIST();
 
   if (!rawName || isNaN(amount) || amount <= 0) {
     showToast('Enter raw item & valid amount');
     return;
   }
 
-  var btn = document.getElementById('pur-add-btn');
-  btn.disabled = true;
+  var btn = byId('pur-add-btn');
+  if (btn) btn.disabled = true;
 
   fetch('/api/purchases', {
     method: 'POST',
@@ -2249,30 +2236,30 @@ function addPurchaseEntry(e) {
     return res.json();
   })
   .then(function() {
-    nameInput.value = '';
-    amtInput.value = '';
-    noteInput.value = '';
+    if (nameInput) nameInput.value = '';
+    if (amtInput) amtInput.value = '';
+    if (noteInput) noteInput.value = '';
     showToast('Purchase added!');
     loadLedger();
   })
   .catch(function() {
     saveLocalPurchase(rawName, amount, note, dateStr);
-    nameInput.value = '';
-    amtInput.value = '';
-    noteInput.value = '';
+    if (nameInput) nameInput.value = '';
+    if (amtInput) amtInput.value = '';
+    if (noteInput) noteInput.value = '';
     showToast('Saved purchase locally');
     loadLedger();
   })
   .finally(function() {
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
   });
 }
 
 function buildFilterQuery() {
   var params = [];
-  var dateVal = document.getElementById('filter-date').value;
-  var fromTime = document.getElementById('filter-from-time').value;
-  var toTime = document.getElementById('filter-to-time').value;
+  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
+  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
+  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
 
   if (dateVal) params.push('date=' + encodeURIComponent(dateVal));
   if (fromTime) params.push('fromTime=' + encodeURIComponent(fromTime));
@@ -2282,9 +2269,9 @@ function buildFilterQuery() {
 }
 
 function loadLedger() {
-  var dateVal = document.getElementById('filter-date').value;
-  var fromTime = document.getElementById('filter-from-time').value;
-  var toTime = document.getElementById('filter-to-time').value;
+  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
+  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
+  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
   var url = '/api/ledger' + buildFilterQuery();
 
   var localEntries = getLocalEntries().filter(function(e) {
@@ -2319,7 +2306,7 @@ function loadLedger() {
 
 function exportExcel() {
   var url = '/api/ledger/export' + buildFilterQuery();
-  var btn = document.getElementById('export-excel-btn');
+  var btn = byId('export-excel-btn');
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Exporting...';
@@ -2336,7 +2323,7 @@ function exportExcel() {
       return res.blob();
     })
     .then(function(blob) {
-      var dateVal = document.getElementById('filter-date').value || 'All';
+      var dateVal = (byId('filter-date') && byId('filter-date').value) || 'All';
       var downloadUrl = window.URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = downloadUrl;
@@ -2361,7 +2348,8 @@ function exportExcel() {
 }
 
 function showToast(msg) {
-  var toast = document.getElementById('toast');
+  var toast = byId('toast');
+  if (!toast) return;
   toast.textContent = msg;
   toast.classList.add('show');
   setTimeout(function() {
@@ -2369,123 +2357,131 @@ function showToast(msg) {
   }, 2400);
 }
 
+function on(id, eventName, handler) {
+  var el = byId(id);
+  if (el) el.addEventListener(eventName, handler);
+}
+
 document.addEventListener('DOMContentLoaded', function() {
-  var today = getTodayIST();
-  document.getElementById('filter-date').value = today;
-  document.getElementById('pur-date').value = today;
-  document.getElementById('tally-date').value = today;
-  renderMenu();
-  renderRuqKarMenu();
-  renderCart();
+  try {
+    var today = getTodayIST();
+    if (byId('filter-date')) byId('filter-date').value = today;
+    if (byId('pur-date')) byId('pur-date').value = today;
+    if (byId('tally-date')) byId('tally-date').value = today;
 
-  document.getElementById('tab-pos').addEventListener('click', function() { switchTab('pos'); });
-  document.getElementById('tab-ruq-kar').addEventListener('click', function() { switchTab('ruq-kar'); });
-  document.getElementById('tab-ledger').addEventListener('click', function() { switchTab('ledger'); });
-  document.getElementById('tab-tally').addEventListener('click', function() { switchTab('tally'); });
+    renderMenu();
+    renderRuqKarMenu();
+    renderCart();
 
-  document.getElementById('clear-btn').addEventListener('click', clearCart);
-  document.getElementById('save-btn').addEventListener('click', saveToLedger);
-  document.getElementById('filter-date').addEventListener('change', loadLedger);
-  document.getElementById('filter-from-time').addEventListener('change', loadLedger);
-  document.getElementById('filter-to-time').addEventListener('change', loadLedger);
-  document.getElementById('reset-date-btn').addEventListener('click', resetFilters);
-  document.getElementById('export-excel-btn').addEventListener('click', exportExcel);
-  document.getElementById('purchase-form').addEventListener('submit', addPurchaseEntry);
+    on('tab-pos', 'click', function() { switchTab('pos'); });
+    on('tab-ruq-kar', 'click', function() { switchTab('ruq-kar'); });
+    on('tab-ledger', 'click', function() { switchTab('ledger'); });
+    on('tab-tally', 'click', function() { switchTab('tally'); });
 
-  document.getElementById('rk-create-form').addEventListener('submit', createOrSelectRuqKarCustomer);
-  document.getElementById('rk-settle-btn').addEventListener('click', settleSelectedRuqKarToLedger);
-  document.getElementById('rk-delete-acc-btn').addEventListener('click', deleteSelectedRuqKarAccount);
+    on('clear-btn', 'click', clearCart);
+    on('save-btn', 'click', saveToLedger);
+    on('filter-date', 'change', loadLedger);
+    on('filter-from-time', 'change', loadLedger);
+    on('filter-to-time', 'change', loadLedger);
+    on('reset-date-btn', 'click', resetFilters);
+    on('export-excel-btn', 'click', exportExcel);
+    on('purchase-form', 'submit', addPurchaseEntry);
 
-  document.getElementById('rk-customer-chips').addEventListener('click', function(e) {
-    var chip = e.target.closest('.rk-chip');
-    if (!chip) return;
-    selectedRuqKarId = chip.getAttribute('data-rk-id');
-    renderRuqKarUI();
-  });
+    on('rk-create-form', 'submit', createOrSelectRuqKarCustomer);
+    on('rk-settle-btn', 'click', settleSelectedRuqKarToLedger);
+    on('rk-delete-acc-btn', 'click', deleteSelectedRuqKarAccount);
 
-  document.getElementById('rk-active-items').addEventListener('click', function(e) {
-    var btn = e.target.closest('[data-rk-action]');
-    if (!btn) return;
-    var idx = Number(btn.getAttribute('data-idx'));
-    var delta = btn.getAttribute('data-rk-action') === 'inc' ? 1 : -1;
-    adjustRuqKarItemQty(idx, delta);
-  });
-
-  document.getElementById('tally-date').addEventListener('change', loadTallySection);
-  ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
-    document.getElementById(id).addEventListener('input', recalculateTallyUI);
-  });
-  document.getElementById('tally-form').addEventListener('submit', saveTallySection);
-
-  document.querySelectorAll('.md-num-btn').forEach(function(btn) {
-    btn.addEventListener('click', function() {
-      if (btn.disabled) return;
-      applyMarkdownValue(Number(btn.getAttribute('data-val')));
+    on('rk-customer-chips', 'click', function(e) {
+      var chip = e.target.closest('.rk-chip');
+      if (!chip) return;
+      selectedRuqKarId = chip.getAttribute('data-rk-id');
+      renderRuqKarUI();
     });
-  });
 
-  document.getElementById('md-clear-btn').addEventListener('click', function() {
-    applyMarkdownValue(0);
-  });
-
-  document.getElementById('md-close-btn').addEventListener('click', closeMdModal);
-
-  document.getElementById('md-modal-backdrop').addEventListener('click', function(e) {
-    if (e.target === this) closeMdModal();
-  });
-
-  document.getElementById('cart-items').addEventListener('click', function(e) {
-    var mdBtn = e.target.closest('.md-btn');
-    if (mdBtn) {
-      openMdModal(mdBtn.getAttribute('data-id'));
-      return;
-    }
-
-    var btn = e.target.closest('.qty-btn');
-    if (!btn) return;
-    var id = btn.getAttribute('data-id');
-    var delta = btn.getAttribute('data-action') === 'inc' ? 1 : -1;
-    updateQty(id, delta);
-  });
-
-  document.getElementById('ledger-body').addEventListener('click', function(e) {
-    var btn = e.target.closest('.del-btn');
-    if (!btn) return;
-    var id = btn.getAttribute('data-id');
-    if (!confirm('Delete this ledger entry?')) return;
-
-    if (String(id).indexOf('local_') === 0) {
-      deleteLocalEntry(id);
-      loadLedger();
-      return;
-    }
-
-    fetch('/api/ledger/' + id, { method: 'DELETE' }).then(function() {
-      loadLedger();
+    on('rk-active-items', 'click', function(e) {
+      var btn = e.target.closest('[data-rk-action]');
+      if (!btn) return;
+      var idx = Number(btn.getAttribute('data-idx'));
+      var delta = btn.getAttribute('data-rk-action') === 'inc' ? 1 : -1;
+      adjustRuqKarItemQty(idx, delta);
     });
-  });
 
-  document.getElementById('purchase-body').addEventListener('click', function(e) {
-    var btn = e.target.closest('.del-btn');
-    if (!btn) return;
-    var id = btn.getAttribute('data-pur-id');
-    if (!id || !confirm('Delete this purchase entry?')) return;
-
-    if (String(id).indexOf('local_pur_') === 0) {
-      deleteLocalPurchase(id);
-      loadLedger();
-      return;
-    }
-
-    fetch('/api/purchases/' + id, { method: 'DELETE' }).then(function() {
-      loadLedger();
+    on('tally-date', 'change', loadTallySection);
+    ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
+      on(id, 'input', recalculateTallyUI);
     });
-  });
+    on('tally-form', 'submit', saveTallySection);
+
+    document.querySelectorAll('.md-num-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        if (btn.disabled) return;
+        applyMarkdownValue(Number(btn.getAttribute('data-val')));
+      });
+    });
+
+    on('md-clear-btn', 'click', function() { applyMarkdownValue(0); });
+    on('md-close-btn', 'click', closeMdModal);
+    on('md-modal-backdrop', 'click', function(e) {
+      if (e.target === this) closeMdModal();
+    });
+
+    on('cart-items', 'click', function(e) {
+      var mdBtn = e.target.closest('.md-btn');
+      if (mdBtn) {
+        openMdModal(mdBtn.getAttribute('data-id'));
+        return;
+      }
+
+      var btn = e.target.closest('.qty-btn');
+      if (!btn) return;
+      var id = btn.getAttribute('data-id');
+      var delta = btn.getAttribute('data-action') === 'inc' ? 1 : -1;
+      updateQty(id, delta);
+    });
+
+    on('ledger-body', 'click', function(e) {
+      var btn = e.target.closest('.del-btn');
+      if (!btn) return;
+      var id = btn.getAttribute('data-id');
+      if (!confirm('Delete this ledger entry?')) return;
+
+      if (String(id).indexOf('local_') === 0) {
+        deleteLocalEntry(id);
+        loadLedger();
+        return;
+      }
+
+      fetch('/api/ledger/' + id, { method: 'DELETE' }).then(function() {
+        loadLedger();
+      });
+    });
+
+    on('purchase-body', 'click', function(e) {
+      var btn = e.target.closest('.del-btn');
+      if (!btn) return;
+      var id = btn.getAttribute('data-pur-id');
+      if (!id || !confirm('Delete this purchase entry?')) return;
+
+      if (String(id).indexOf('local_pur_') === 0) {
+        deleteLocalPurchase(id);
+        loadLedger();
+        return;
+      }
+
+      fetch('/api/purchases/' + id, { method: 'DELETE' }).then(function() {
+        loadLedger();
+      });
+    });
+  } catch (err) {
+    console.error('UI init error:', err);
+  }
 });
-  `);
+`
+  );
 });
 
 app.get('/', function(req, res) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
