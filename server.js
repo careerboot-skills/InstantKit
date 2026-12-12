@@ -19,6 +19,7 @@ const MENU_ITEMS = [
   { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45 },
   { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50 },
   { id: 'cookie-5', name: 'Cookie', price: 5 },
+  { id: 'cookie-10', name: 'Cookie', price: 10 },
   { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
   { id: 'cigarette-10', name: 'Cigarette', price: 10 },
   { id: 'cigarette-15', name: 'Cigarette', price: 15 },
@@ -73,6 +74,10 @@ function resolveMenuItemName(rawName, rawPrice) {
   }
 
   if (lower.indexOf('cookie') !== -1) {
+    var cookieMatch = MENU_ITEMS.find(function(m) {
+      return m.name.toLowerCase() === 'cookie' && Number(m.price) === price;
+    });
+    if (cookieMatch) return cookieMatch.name;
     return 'Cookie';
   }
 
@@ -161,10 +166,21 @@ const ruqKarAccountSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 
+const inventoryStockSchema = new mongoose.Schema({
+  productKey: { type: String, required: true, unique: true, trim: true },
+  productName: { type: String, required: true, trim: true },
+  price: { type: Number, default: 0 },
+  stockQty: { type: Number, required: true, default: 0 },
+  note: { type: String, default: '', trim: true },
+  dateStr: { type: String, required: true },
+  updatedAt: { type: Date, default: Date.now }
+});
+
 const LedgerEntry = mongoose.model('LedgerEntry', ledgerEntrySchema);
 const PurchaseEntry = mongoose.model('PurchaseEntry', purchaseEntrySchema);
 const TallyEntry = mongoose.model('TallyEntry', tallyEntrySchema);
 const RuqKarAccount = mongoose.model('RuqKarAccount', ruqKarAccountSchema);
+const InventoryStock = mongoose.model('InventoryStock', inventoryStockSchema);
 
 function getISTDateString(date) {
   var d = date || new Date();
@@ -231,6 +247,53 @@ function normalizeRuqKarItems(rawItems) {
     totalAmount: totalAmount,
     totalQty: totalQty
   };
+}
+
+function resolveProductKeyAndMeta(rawProduct, rawPrice) {
+  var name = String(rawProduct || '').trim();
+  var price = Number(rawPrice);
+  var matched = MENU_ITEMS.find(function(m) {
+    return m.id === name.toLowerCase() ||
+      (m.name.toLowerCase() === name.toLowerCase() && (!isNaN(price) && price > 0 ? Number(m.price) === price : true));
+  });
+
+  if (matched) {
+    return {
+      productKey: matched.id,
+      productName: matched.name,
+      price: matched.price
+    };
+  }
+
+  var resolvedName = resolveMenuItemName(name, price);
+  var cleanPrice = !isNaN(price) && price > 0 ? price : 0;
+  var key = resolvedName.toLowerCase() + (cleanPrice > 0 ? ('-' + cleanPrice) : '');
+  return {
+    productKey: key,
+    productName: resolvedName,
+    price: cleanPrice
+  };
+}
+
+async function deductSoldItemsFromInventory(soldItems) {
+  if (!Array.isArray(soldItems) || soldItems.length === 0) return;
+  for (var idx = 0; idx < soldItems.length; idx++) {
+    var item = soldItems[idx];
+    var qty = Number(item.qty) || 0;
+    if (qty <= 0) continue;
+    var meta = resolveProductKeyAndMeta(item.id || item.name, item.price);
+    var doc = await InventoryStock.findOne({ productKey: meta.productKey });
+    if (!doc) {
+      doc = await InventoryStock.findOne({
+        productName: new RegExp('^' + meta.productName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i')
+      });
+    }
+    if (doc) {
+      doc.stockQty = Math.max(0, Number(doc.stockQty || 0) - qty);
+      doc.updatedAt = new Date();
+      await doc.save();
+    }
+  }
 }
 
 function calcGrowth(currentVal, prevVal) {
@@ -317,6 +380,89 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
   };
 }
 
+app.get('/api/inventory', async function(req, res) {
+  try {
+    var items = await InventoryStock.find({}).sort({ updatedAt: -1 }).limit(500).lean();
+    res.json({ inventory: items });
+  } catch (err) {
+    console.error('Inventory fetch error:', err);
+    res.status(500).json({ error: 'Failed to fetch inventory' });
+  }
+});
+
+app.post('/api/inventory', async function(req, res) {
+  try {
+    var body = req.body || {};
+    var rawProduct = String(body.product || body.productName || '').trim();
+    var qty = Number(body.qty);
+    var note = String(body.note || '').trim();
+    var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
+
+    if (!rawProduct || isNaN(qty) || qty <= 0) {
+      return res.status(400).json({ error: 'Product and positive quantity are required' });
+    }
+
+    var meta = resolveProductKeyAndMeta(rawProduct, body.price);
+    var existing = await InventoryStock.findOne({ productKey: meta.productKey });
+
+    if (existing) {
+      existing.stockQty = Number(existing.stockQty || 0) + qty;
+      if (meta.price > 0) existing.price = meta.price;
+      if (note) existing.note = note;
+      existing.dateStr = dateStr;
+      existing.updatedAt = new Date();
+      await existing.save();
+      return res.status(200).json({ success: true, item: existing });
+    }
+
+    var created = new InventoryStock({
+      productKey: meta.productKey,
+      productName: meta.productName,
+      price: meta.price,
+      stockQty: qty,
+      note: note,
+      dateStr: dateStr
+    });
+    await created.save();
+    res.status(201).json({ success: true, item: created });
+  } catch (err) {
+    console.error('Inventory add error:', err);
+    res.status(500).json({ error: 'Failed to add stock to inventory' });
+  }
+});
+
+app.patch('/api/inventory/:id', async function(req, res) {
+  try {
+    var body = req.body || {};
+    var item = await InventoryStock.findById(req.params.id);
+    if (!item) {
+      return res.status(404).json({ error: 'Inventory item not found' });
+    }
+    if (body.stockQty !== undefined) {
+      item.stockQty = Math.max(0, Number(body.stockQty) || 0);
+    }
+    if (body.note !== undefined) {
+      item.note = String(body.note || '').trim();
+    }
+    item.updatedAt = new Date();
+    await item.save();
+    res.json({ success: true, item: item });
+  } catch (err) {
+    console.error('Inventory update error:', err);
+    res.status(500).json({ error: 'Failed to update inventory' });
+  }
+});
+
+app.delete('/api/inventory/:id', async function(req, res) {
+  try {
+    await InventoryStock.findByIdAndDelete(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Inventory delete error:', err);
+    res.status(500).json({ error: 'Failed to delete inventory item' });
+  }
+});
+
 app.post('/api/ledger', async function(req, res) {
   try {
     var items = req.body && req.body.items;
@@ -352,6 +498,7 @@ app.post('/api/ledger', async function(req, res) {
     });
 
     await entry.save();
+    await deductSoldItemsFromInventory(items);
     res.status(201).json({ success: true, entry: entry });
   } catch (err) {
     console.error('Save error:', err);
@@ -648,6 +795,7 @@ app.post('/api/ruq-kar/:id/settle', async function(req, res) {
       dateStr: getISTDateString()
     });
     await ledgerEntry.save();
+    await deductSoldItemsFromInventory(norm.items);
 
     account.status = 'SETTLED';
     account.settledAt = new Date();
@@ -783,7 +931,6 @@ app.get('/api/ledger/export', async function(req, res) {
     workbook.creator = 'Daily Sales Ledger';
     workbook.created = new Date();
 
-    // Sheet 1: KPIs & Summary
     var summarySheet = workbook.addWorksheet('KPIs & Summary', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -914,7 +1061,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    // Sheet 2: Category Wise Report
     var catSheet = workbook.addWorksheet('Category Wise Report', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1029,7 +1175,6 @@ app.get('/api/ledger/export', async function(req, res) {
       };
     });
 
-    // Sheet 3: Detailed Ledger
     var ledgerSheet = workbook.addWorksheet('Detailed Ledger', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1117,7 +1262,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    // Sheet 4: Purchase Book
     var purSheet = workbook.addWorksheet('Purchase Book', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1180,11 +1324,13 @@ var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var PURCHASE_STORAGE_KEY = 'cafe_purchase_book_v1';
 var TALLY_STORAGE_KEY = 'cafe_cash_upi_tally_v1';
 var RUQ_KAR_STORAGE_KEY = 'cafe_ruq_kar_v1';
+var INVENTORY_STORAGE_KEY = 'cafe_pos_inventory_v1';
 
 var cart = {};
 var activeMdItemId = null;
 var ruqKarAccounts = [];
 var selectedRuqKarId = null;
+var inventoryItems = [];
 
 function byId(id) {
   return document.getElementById(id);
@@ -1360,6 +1506,282 @@ function saveLocalRuqKar(list) {
   } catch (e) {}
 }
 
+function getLocalInventory() {
+  try {
+    var raw = localStorage.getItem(INVENTORY_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalInventory(list) {
+  try {
+    localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function findMenuItemByAny(idOrName, price) {
+  var targetId = String(idOrName || '').toLowerCase();
+  return MENU_ITEMS.find(function(m) {
+    return m.id === targetId ||
+      (m.name.toLowerCase() === targetId && (price ? Number(m.price) === Number(price) : true));
+  }) || null;
+}
+
+function getStockForMenuItem(item) {
+  var found = inventoryItems.find(function(inv) {
+    return inv.productKey === item.id ||
+      (inv.productName && inv.productName.toLowerCase() === item.name.toLowerCase() && Number(inv.price || 0) === Number(item.price));
+  });
+  return found ? Number(found.stockQty || 0) : null;
+}
+
+function deductInventoryLocally(soldItems) {
+  if (!Array.isArray(soldItems) || soldItems.length === 0) return;
+  var list = getLocalInventory();
+  if (list.length === 0 && inventoryItems.length > 0) {
+    list = inventoryItems.map(function(i) { return Object.assign({}, i); });
+  }
+  soldItems.forEach(function(sold) {
+    var qty = Number(sold.qty) || 0;
+    if (qty <= 0) return;
+    var menuMatch = findMenuItemByAny(sold.id || sold.name, sold.price);
+    var key = menuMatch ? menuMatch.id : (String(sold.name || '').toLowerCase() + (sold.price ? ('-' + sold.price) : ''));
+    var target = list.find(function(inv) {
+      return inv.productKey === key ||
+        (menuMatch && inv.productName && inv.productName.toLowerCase() === menuMatch.name.toLowerCase() && Number(inv.price || 0) === Number(menuMatch.price));
+    });
+    if (target) {
+      target.stockQty = Math.max(0, Number(target.stockQty || 0) - qty);
+      target.updatedAt = new Date().toISOString();
+    }
+  });
+  inventoryItems = list;
+  saveLocalInventory(list);
+  renderMenu();
+  renderRuqKarMenu();
+  renderInventoryUI();
+}
+
+function mergeInventoryWithLocal(serverList, localList) {
+  var map = {};
+  (localList || []).forEach(function(item) {
+    var k = item.productKey || String(item._id);
+    map[k] = Object.assign({}, item);
+  });
+  (serverList || []).forEach(function(item) {
+    var k = item.productKey || String(item._id);
+    map[k] = Object.assign({}, item);
+  });
+  return Object.values(map).sort(function(a, b) {
+    return new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0);
+  });
+}
+
+function populateInventoryProductSelect() {
+  var select = byId('inv-product-select');
+  if (!select) return;
+  var currentVal = select.value;
+  var optionsHtml = MENU_ITEMS.map(function(m) {
+    return '<option value="' + m.id + '">' + m.name + ' (₹' + m.price + ')</option>';
+  }).join('');
+  select.innerHTML = optionsHtml;
+  if (currentVal && MENU_ITEMS.some(function(m) { return m.id === currentVal; })) {
+    select.value = currentVal;
+  }
+}
+
+function renderInventoryUI() {
+  var tbody = byId('inventory-body');
+  var totalSkus = inventoryItems.length;
+  var totalUnits = 0;
+  var lowStockCount = 0;
+
+  inventoryItems.forEach(function(it) {
+    var q = Number(it.stockQty || 0);
+    totalUnits += q;
+    if (q <= 5) lowStockCount += 1;
+  });
+
+  setText('inv-stat-skus', String(totalSkus));
+  setText('inv-stat-units', String(totalUnits));
+  setText('inv-stat-low', String(lowStockCount));
+
+  if (!tbody) return;
+  if (inventoryItems.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:20px;">No stock added yet. Select a product and Qty above to add stock for POS billing.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = inventoryItems.map(function(it) {
+    var q = Number(it.stockQty || 0);
+    var statusBadge = q <= 0
+      ? '<span style="color:#ef4444;font-weight:700;">Out of Stock</span>'
+      : (q <= 5
+        ? '<span style="color:#f59e0b;font-weight:700;">Low Stock</span>'
+        : '<span style="color:#10b981;font-weight:700;">In Stock</span>');
+
+    return '<tr>' +
+      '<td><strong>' + it.productName + '</strong>' + (it.price ? (' <span style="color:#94a3b8;">(₹' + it.price + ')</span>') : '') + '</td>' +
+      '<td><strong>' + q + '</strong></td>' +
+      '<td>' + statusBadge + '</td>' +
+      '<td style="color:#94a3b8;">' + (it.note || '-') + '</td>' +
+      '<td style="white-space:nowrap;">' +
+        '<button type="button" class="qty-btn" style="display:inline-flex;margin-right:4px;" data-inv-action="dec" data-inv-key="' + it.productKey + '">-</button>' +
+        '<button type="button" class="qty-btn" style="display:inline-flex;" data-inv-action="inc" data-inv-key="' + it.productKey + '">+</button>' +
+      '</td>' +
+      '<td><button type="button" class="del-btn" data-inv-del-key="' + it.productKey + '" data-inv-id="' + (it._id || '') + '">Delete</button></td>' +
+    '</tr>';
+  }).join('');
+}
+
+function loadInventory() {
+  inventoryItems = mergeInventoryWithLocal([], getLocalInventory());
+  renderInventoryUI();
+  renderMenu();
+  renderRuqKarMenu();
+
+  fetch('/api/inventory')
+    .then(function(res) {
+      if (!res.ok) throw new Error('Inventory fetch failed');
+      return res.json();
+    })
+    .then(function(data) {
+      var serverList = data.inventory || [];
+      inventoryItems = mergeInventoryWithLocal(serverList, getLocalInventory());
+      saveLocalInventory(inventoryItems);
+      renderInventoryUI();
+      renderMenu();
+      renderRuqKarMenu();
+    })
+    .catch(function() {
+      inventoryItems = mergeInventoryWithLocal([], getLocalInventory());
+      renderInventoryUI();
+      renderMenu();
+      renderRuqKarMenu();
+    });
+}
+
+function addInventoryStock(e) {
+  e.preventDefault();
+  var selectEl = byId('inv-product-select');
+  var qtyEl = byId('inv-qty');
+  var noteEl = byId('inv-note');
+  var dateEl = byId('inv-date');
+
+  var selectedId = selectEl ? selectEl.value : '';
+  var qty = qtyEl ? parseInt(qtyEl.value, 10) : NaN;
+  var note = noteEl ? noteEl.value.trim() : '';
+  var dateStr = (dateEl && dateEl.value) || getTodayIST();
+
+  var menuObj = MENU_ITEMS.find(function(m) { return m.id === selectedId; });
+  if (!menuObj || isNaN(qty) || qty <= 0) {
+    showToast('Select product & valid Qty');
+    return;
+  }
+
+  var btn = byId('inv-add-btn');
+  if (btn) btn.disabled = true;
+
+  var payload = {
+    product: menuObj.id,
+    productName: menuObj.name,
+    price: menuObj.price,
+    qty: qty,
+    note: note,
+    dateStr: dateStr
+  };
+
+  fetch('/api/inventory', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+  .then(function(res) {
+    if (!res.ok) throw new Error('Save failed');
+    return res.json();
+  })
+  .then(function(data) {
+    if (data && data.item) {
+      inventoryItems = mergeInventoryWithLocal([data.item], inventoryItems);
+    } else {
+      inventoryItems = mergeInventoryWithLocal([], inventoryItems);
+    }
+    saveLocalInventory(inventoryItems);
+    if (qtyEl) qtyEl.value = '';
+    if (noteEl) noteEl.value = '';
+    renderInventoryUI();
+    renderMenu();
+    renderRuqKarMenu();
+    showToast('Added ' + qty + ' ' + menuObj.name + ' to stock!');
+  })
+  .catch(function() {
+    var existing = inventoryItems.find(function(i) { return i.productKey === menuObj.id; });
+    if (existing) {
+      existing.stockQty = Number(existing.stockQty || 0) + qty;
+      if (note) existing.note = note;
+      existing.dateStr = dateStr;
+      existing.updatedAt = new Date().toISOString();
+    } else {
+      inventoryItems.unshift({
+        _id: 'local_inv_' + Date.now(),
+        productKey: menuObj.id,
+        productName: menuObj.name,
+        price: menuObj.price,
+        stockQty: qty,
+        note: note,
+        dateStr: dateStr,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    saveLocalInventory(inventoryItems);
+    if (qtyEl) qtyEl.value = '';
+    if (noteEl) noteEl.value = '';
+    renderInventoryUI();
+    renderMenu();
+    renderRuqKarMenu();
+    showToast('Stock saved locally for ' + menuObj.name);
+  })
+  .finally(function() {
+    if (btn) btn.disabled = false;
+  });
+}
+
+function adjustInventoryStock(productKey, delta) {
+  var target = inventoryItems.find(function(i) { return i.productKey === productKey; });
+  if (!target) return;
+  var nextQty = Math.max(0, Number(target.stockQty || 0) + delta);
+  target.stockQty = nextQty;
+  target.updatedAt = new Date().toISOString();
+  saveLocalInventory(inventoryItems);
+  renderInventoryUI();
+  renderMenu();
+  renderRuqKarMenu();
+
+  if (target._id && String(target._id).indexOf('local_inv_') !== 0) {
+    fetch('/api/inventory/' + target._id, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stockQty: nextQty })
+    }).catch(function() {});
+  }
+}
+
+function deleteInventoryStock(productKey, id) {
+  if (!confirm('Remove this item from inventory?')) return;
+  inventoryItems = inventoryItems.filter(function(i) { return i.productKey !== productKey; });
+  saveLocalInventory(inventoryItems);
+  renderInventoryUI();
+  renderMenu();
+  renderRuqKarMenu();
+  showToast('Inventory item removed');
+
+  if (id && String(id).indexOf('local_inv_') !== 0) {
+    fetch('/api/inventory/' + id, { method: 'DELETE' }).catch(function() {});
+  }
+}
+
 function recomputeAccountTotals(acc) {
   var totalAmount = 0;
   var totalQty = 0;
@@ -1397,10 +1819,15 @@ function renderMenuInto(containerId, onSelect) {
   menuGrid.innerHTML = '';
 
   MENU_ITEMS.forEach(function(item) {
+    var stockVal = getStockForMenuItem(item);
+    var stockBadge = stockVal !== null
+      ? ('<span class="item-stock ' + (stockVal <= 0 ? 'out' : (stockVal <= 5 ? 'low' : 'ok')) + '">Stock: ' + stockVal + '</span>')
+      : '';
+
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'item-btn';
-    btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>';
+    btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>' + stockBadge;
     btn.addEventListener('click', function() {
       onSelect(item);
     });
@@ -1579,13 +2006,15 @@ function saveToLedger() {
     return res.json();
   })
   .then(function() {
+    deductInventoryLocally(items);
     clearCart();
-    showToast('Saved to Ledger!');
+    showToast('Saved to Ledger & updated stock!');
   })
   .catch(function() {
     saveLocalEntry(items);
+    deductInventoryLocally(items);
     clearCart();
-    showToast('Saved locally (DB offline)');
+    showToast('Saved locally & updated stock');
   })
   .finally(function() {
     if (saveBtn) {
@@ -1892,6 +2321,7 @@ function settleSelectedRuqKarToLedger() {
   var isLocalAcc = String(acc._id).indexOf('local_rk_') === 0;
 
   function finishSettle() {
+    deductInventoryLocally(payloadItems);
     ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
     saveLocalRuqKar(ruqKarAccounts);
     selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
@@ -1968,6 +2398,7 @@ function deleteSelectedRuqKarAccount() {
 function switchTab(tab) {
   var map = {
     'pos': { btn: 'tab-pos', view: 'pos-view' },
+    'inventory': { btn: 'tab-inventory', view: 'inventory-view' },
     'ruq-kar': { btn: 'tab-ruq-kar', view: 'ruq-kar-view' },
     'ledger': { btn: 'tab-ledger', view: 'ledger-view' },
     'tally': { btn: 'tab-tally', view: 'tally-view' }
@@ -1986,7 +2417,11 @@ function switchTab(tab) {
   if (activeBtn) activeBtn.classList.add('active');
   if (activeView) activeView.classList.add('active');
 
-  if (tab === 'ruq-kar') {
+  if (tab === 'pos') {
+    renderMenu();
+  } else if (tab === 'inventory') {
+    loadInventory();
+  } else if (tab === 'ruq-kar') {
     loadRuqKarAccounts();
   } else if (tab === 'tally') {
     loadTallySection();
@@ -2507,15 +2942,49 @@ document.addEventListener('DOMContentLoaded', function() {
     if (byId('filter-date')) byId('filter-date').value = today;
     if (byId('pur-date')) byId('pur-date').value = today;
     if (byId('tally-date')) byId('tally-date').value = today;
+    if (byId('inv-date')) byId('inv-date').value = today;
 
+    populateInventoryProductSelect();
+    inventoryItems = mergeInventoryWithLocal([], getLocalInventory());
     renderMenu();
     renderRuqKarMenu();
     renderCart();
+    renderInventoryUI();
+
+    fetch('/api/inventory')
+      .then(function(res) { return res.ok ? res.json() : null; })
+      .then(function(data) {
+        if (data && data.inventory) {
+          inventoryItems = mergeInventoryWithLocal(data.inventory, getLocalInventory());
+          saveLocalInventory(inventoryItems);
+          renderMenu();
+          renderRuqKarMenu();
+          renderInventoryUI();
+        }
+      })
+      .catch(function() {});
 
     on('tab-pos', 'click', function() { switchTab('pos'); });
+    on('tab-inventory', 'click', function() { switchTab('inventory'); });
     on('tab-ruq-kar', 'click', function() { switchTab('ruq-kar'); });
     on('tab-ledger', 'click', function() { switchTab('ledger'); });
     on('tab-tally', 'click', function() { switchTab('tally'); });
+
+    on('inventory-form', 'submit', addInventoryStock);
+    on('inventory-body', 'click', function(e) {
+      var adjBtn = e.target.closest('[data-inv-action]');
+      if (adjBtn) {
+        var k = adjBtn.getAttribute('data-inv-key');
+        var d = adjBtn.getAttribute('data-inv-action') === 'inc' ? 1 : -1;
+        adjustInventoryStock(k, d);
+        return;
+      }
+
+      var delBtn = e.target.closest('[data-inv-del-key]');
+      if (delBtn) {
+        deleteInventoryStock(delBtn.getAttribute('data-inv-del-key'), delBtn.getAttribute('data-inv-id'));
+      }
+    });
 
     on('clear-btn', 'click', clearCart);
     on('save-btn', 'click', saveToLedger);
@@ -2719,6 +3188,67 @@ app.get('/', function(req, res) {
       display: block;
     }
 
+    .inv-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .inv-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .inv-header h2 {
+      font-size: 1.1rem;
+      color: var(--accent);
+    }
+
+    .inv-form {
+      display: grid;
+      grid-template-columns: 1.5fr 0.8fr 1.2fr 1fr auto;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+
+    @media (max-width: 820px) {
+      .inv-form {
+        grid-template-columns: 1fr 1fr;
+      }
+      .inv-form .pur-submit {
+        grid-column: span 2;
+      }
+    }
+
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+
+    .item-stock {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .item-stock.ok { color: #10b981; }
+    .item-stock.low { color: #f59e0b; }
+    .item-stock.out { color: #ef4444; }
+
     .rk-top-bar {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -2882,7 +3412,7 @@ app.get('/', function(req, res) {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px 12px;
+      padding: 16px 10px;
       color: var(--text);
       cursor: pointer;
       display: flex;
@@ -2899,12 +3429,12 @@ app.get('/', function(req, res) {
     }
 
     .item-name {
-      font-size: 1.05rem;
+      font-size: 1.02rem;
       font-weight: 600;
     }
 
     .item-price {
-      font-size: 1.15rem;
+      font-size: 1.12rem;
       font-weight: 700;
       color: var(--accent);
     }
@@ -3399,6 +3929,7 @@ app.get('/', function(req, res) {
     <div class="brand">Daily Sales Ledger</div>
     <div class="tabs">
       <button type="button" id="tab-pos" class="tab-btn active">POS</button>
+      <button type="button" id="tab-inventory" class="tab-btn">Inventory</button>
       <button type="button" id="tab-ruq-kar" class="tab-btn">Ruq_Kar</button>
       <button type="button" id="tab-ledger" class="tab-btn">Ledger</button>
       <button type="button" id="tab-tally" class="tab-btn">Tally (Cash/UPI)</button>
@@ -3424,6 +3955,56 @@ app.get('/', function(req, res) {
           </div>
           <button type="button" class="save-btn" id="save-btn" disabled>Save to Ledger</button>
         </div>
+      </div>
+    </section>
+
+    <section id="inventory-view" class="view">
+      <div class="inv-panel">
+        <div class="inv-header">
+          <h2>Inventory Management (POS Billing Stock)</h2>
+          <span class="purchase-sub">Add Product &amp; Qty — auto-deducts when billed on POS</span>
+        </div>
+
+        <form class="inv-form" id="inventory-form">
+          <select id="inv-product-select" required></select>
+          <input type="number" id="inv-qty" placeholder="Qty" min="1" step="1" required />
+          <input type="text" id="inv-note" placeholder="Batch / supplier note (optional)" />
+          <input type="date" id="inv-date" />
+          <button type="submit" id="inv-add-btn" class="pur-submit">Add Stock</button>
+        </form>
+
+        <div class="rk-stats" style="margin-bottom:0;">
+          <div class="stat-box">
+            <div class="stat-label">Tracked Products</div>
+            <div class="stat-value" id="inv-stat-skus">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Total Stock Units</div>
+            <div class="stat-value" style="color:#10b981;" id="inv-stat-units">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Low / Out (≤ 5)</div>
+            <div class="stat-value" style="color:#f87171;" id="inv-stat-low">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ledger-card">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Available Qty</th>
+              <th>Status</th>
+              <th>Note</th>
+              <th>Adjust</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="inventory-body">
+            <tr><td colspan="6" style="text-align:center;color:#94a3b8;">Loading inventory...</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
