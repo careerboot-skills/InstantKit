@@ -84,6 +84,17 @@ function resolveMenuItemName(rawName, rawPrice) {
   return name || 'Unknown Item';
 }
 
+function getItemCategory(itemName) {
+  var lower = String(itemName || '').toLowerCase();
+  if (lower.indexOf('chai') !== -1) return 'Chai';
+  if (lower.indexOf('momo') !== -1) return 'Momos';
+  if (lower.indexOf('cigarette') !== -1 || lower.indexOf('cig') !== -1) return 'Cigarette';
+  if (lower.indexOf('pani') !== -1 || lower.indexOf('water') !== -1) return 'Pani';
+  if (lower.indexOf('bun') !== -1) return 'Bun Makkhan';
+  if (lower.indexOf('cookie') !== -1) return 'Cookie';
+  return 'Other';
+}
+
 app.use(express.json());
 
 mongoose.connect(MONGODB_URI)
@@ -728,6 +739,7 @@ app.get('/api/ledger/export', async function(req, res) {
     var totalRevenue = 0;
     var totalMarkdown = 0;
     var itemMap = {};
+    var categoryMap = {};
 
     entries.forEach(function(entry) {
       totalQty += Number(entry.totalQty || 0);
@@ -747,6 +759,15 @@ app.get('/api/ledger/export', async function(req, res) {
         itemMap[key].qty += qtyNum;
         itemMap[key].markdown += mdNum;
         itemMap[key].revenue += subNum;
+
+        var cat = getItemCategory(exactName);
+        if (!categoryMap[cat]) {
+          categoryMap[cat] = { category: cat, itemsSet: {}, qty: 0, markdown: 0, revenue: 0 };
+        }
+        categoryMap[cat].itemsSet[exactName + ' ₹' + priceNum] = true;
+        categoryMap[cat].qty += qtyNum;
+        categoryMap[cat].markdown += mdNum;
+        categoryMap[cat].revenue += subNum;
       });
     });
 
@@ -762,6 +783,7 @@ app.get('/api/ledger/export', async function(req, res) {
     workbook.creator = 'Daily Sales Ledger';
     workbook.created = new Date();
 
+    // Sheet 1: KPIs & Summary
     var summarySheet = workbook.addWorksheet('KPIs & Summary', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -892,6 +914,122 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
+    // Sheet 2: Category Wise Report
+    var catSheet = workbook.addWorksheet('Category Wise Report', {
+      views: [{ state: 'frozen', ySplit: 1 }]
+    });
+
+    catSheet.columns = [
+      { width: 22 },
+      { width: 46 },
+      { width: 16 },
+      { width: 18 },
+      { width: 20 },
+      { width: 18 }
+    ];
+
+    var catTitleRow = catSheet.addRow(['CATEGORY WISE SALES REPORT']);
+    catSheet.mergeCells('A1:F1');
+    catTitleRow.height = 30;
+    catTitleRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+    catTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    catTitleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+
+    var catSubRow = catSheet.addRow([filterLabel]);
+    catSheet.mergeCells('A2:F2');
+    catSubRow.height = 20;
+    catSubRow.getCell(1).font = { italic: true, size: 10, color: { argb: 'FFE2E8F0' } };
+    catSubRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+    catSubRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+
+    catSheet.addRow([]).height = 10;
+
+    var catHeader = catSheet.addRow([
+      'Category',
+      'Products Included',
+      'Total Qty Sold',
+      'Total Markdown (₹)',
+      'Total Revenue (₹)',
+      '% of Total Sales'
+    ]);
+    catHeader.height = 24;
+    catHeader.eachCell(function(cell) {
+      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    var catStartRow = catHeader.number + 1;
+    var catList = Object.values(categoryMap).sort(function(a, b) { return b.revenue - a.revenue; });
+
+    catList.forEach(function(c, idx) {
+      var sharePct = totalRevenue > 0 ? Number(((c.revenue / totalRevenue) * 100).toFixed(1)) : 0;
+      var row = catSheet.addRow([
+        c.category,
+        Object.keys(c.itemsSet).join(', '),
+        c.qty,
+        c.markdown,
+        c.revenue,
+        sharePct + '%'
+      ]);
+      row.height = 22;
+      var bg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF1F5F9';
+      row.eachCell(function(cell, colNumber) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { size: 11, color: { argb: 'FF0F172A' }, bold: colNumber === 1 || colNumber === 5 };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+        cell.alignment = {
+          vertical: 'middle',
+          horizontal: (colNumber === 1 || colNumber === 2) ? 'left' : 'center'
+        };
+      });
+    });
+
+    var catEndRow = catSheet.lastRow.number;
+    if (catEndRow >= catStartRow) {
+      catSheet.addConditionalFormatting({
+        ref: 'E' + catStartRow + ':E' + catEndRow,
+        rules: [
+          {
+            type: 'colorScale',
+            cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
+            color: [{ argb: 'FFFEE2E2' }, { argb: 'FFFEF08A' }, { argb: 'FF86EFAC' }]
+          }
+        ]
+      });
+      catSheet.addConditionalFormatting({
+        ref: 'C' + catStartRow + ':C' + catEndRow,
+        rules: [
+          {
+            type: 'dataBar',
+            cfvo: [{ type: 'min' }, { type: 'max' }],
+            color: { argb: 'FF3B82F6' }
+          }
+        ]
+      });
+    }
+
+    var catTotalRow = catSheet.addRow([
+      'TOTAL',
+      'All Categories',
+      totalQty,
+      totalMarkdown,
+      totalRevenue,
+      totalRevenue > 0 ? '100.0%' : '0.0%'
+    ]);
+    catTotalRow.height = 24;
+    catTotalRow.eachCell(function(cell, colNumber) {
+      cell.font = { bold: true, size: 11, color: { argb: 'FF000000' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: (colNumber === 1 || colNumber === 2) ? 'left' : 'center'
+      };
+    });
+
+    // Sheet 3: Detailed Ledger
     var ledgerSheet = workbook.addWorksheet('Detailed Ledger', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -979,6 +1117,7 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
+    // Sheet 4: Purchase Book
     var purSheet = workbook.addWorksheet('Purchase Book', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
