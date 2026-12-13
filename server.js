@@ -1153,7 +1153,6 @@ app.get('/api/ledger/export', async function(req, res) {
     workbook.creator = 'Daily Sales Ledger';
     workbook.created = new Date();
 
-    // Sheet 1: KPIs & Summary
     var summarySheet = workbook.addWorksheet('KPIs & Summary', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1288,7 +1287,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    // Sheet 2: Category Wise Report
     var catSheet = workbook.addWorksheet('Category Wise Report', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1403,7 +1401,6 @@ app.get('/api/ledger/export', async function(req, res) {
       };
     });
 
-    // Sheet 3: Personal vs Operational Expense
     var expSheet = workbook.addWorksheet('Personal vs Operational Exp', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1510,7 +1507,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     });
 
-    // Sheet 4: Detailed Ledger
     var ledgerSheet = workbook.addWorksheet('Detailed Ledger', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1603,7 +1599,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    // Sheet 5: Purchase Book
     var purSheet = workbook.addWorksheet('Purchase Book', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
@@ -1659,12 +1654,7 @@ app.get('/api/ledger/export', async function(req, res) {
   }
 });
 
-app.get('/app.js', function(req, res) {
-  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-  res.send(
-    'var MENU_ITEMS = ' + JSON.stringify(MENU_ITEMS) + ';\n' +
-    `
-var STORAGE_KEY = 'cafe_ledger_backup_v1';
+const CLIENT_APP_JS = `var STORAGE_KEY = 'cafe_ledger_backup_v1';
 var PURCHASE_STORAGE_KEY = 'cafe_purchase_book_v1';
 var TALLY_STORAGE_KEY = 'cafe_cash_upi_tally_v1';
 var RUQ_KAR_STORAGE_KEY = 'cafe_ruq_kar_v1';
@@ -1734,7 +1724,7 @@ function calcGrowthClient(currentVal, prevVal) {
 }
 
 function escapeRegExpClient(str) {
-  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\\\$&');
+  return String(str || '').replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');
 }
 
 function containsPhraseClient(haystack, phrase) {
@@ -3637,8 +3627,11 @@ document.addEventListener('DOMContentLoaded', function() {
     console.error('UI init error:', err);
   }
 });
-`
-  );
+`;
+
+app.get('/app.js', function(req, res) {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.send('var MENU_ITEMS = ' + JSON.stringify(MENU_ITEMS) + ';\n' + CLIENT_APP_JS);
 });
 
 app.get('/', function(req, res) {
