@@ -365,7 +365,7 @@ function calcGrowth(currentVal, prevVal) {
   };
 }
 
-function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateStr, fromTime, toTime) {
+function computeAnalyticsFromEntries(salesEntries, purchaseEntries, expenseEntries, anchorDateStr, fromTime, toTime) {
   var filteredSales = filterByTimePeriod(salesEntries, fromTime, toTime);
 
   var sameDayPrevStr = shiftDateStr(anchorDateStr, -7);
@@ -406,6 +406,35 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
     if (d >= curMonthStart && d <= anchorDateStr) curMonthPur += amt;
   });
 
+  var curDayPersExp = 0;
+  var curDayOperExp = 0;
+  var curWeekPersExp = 0;
+  var curWeekOperExp = 0;
+  var curMonthPersExp = 0;
+  var curMonthOperExp = 0;
+
+  (expenseEntries || []).forEach(function(ex) {
+    var d = ex.dateStr;
+    var amt = Number(ex.amount || 0);
+    var isPers = String(ex.expenseType || '').toUpperCase() === 'PERSONAL';
+    if (d === anchorDateStr) {
+      if (isPers) curDayPersExp += amt;
+      else curDayOperExp += amt;
+    }
+    if (d >= monSunWeek.start && d <= monSunWeek.end) {
+      if (isPers) curWeekPersExp += amt;
+      else curWeekOperExp += amt;
+    }
+    if (d >= curMonthStart && d <= anchorDateStr) {
+      if (isPers) curMonthPersExp += amt;
+      else curMonthOperExp += amt;
+    }
+  });
+
+  var curDayExpTotal = curDayPersExp + curDayOperExp;
+  var curWeekExpTotal = curWeekPersExp + curWeekOperExp;
+  var curMonthExpTotal = curMonthPersExp + curMonthOperExp;
+
   return {
     anchorDate: anchorDateStr,
     weekRange: monSunWeek,
@@ -416,19 +445,28 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
       daily: {
         sales: curDayRev,
         purchases: curDayPur,
-        netProfit: curDayRev - curDayPur
+        personalExpenses: curDayPersExp,
+        operationalExpenses: curDayOperExp,
+        totalExpenses: curDayExpTotal,
+        netProfit: curDayRev - curDayPur - curDayExpTotal
       },
       weekly: {
         start: monSunWeek.start,
         end: monSunWeek.end,
         sales: curWeekRev,
         purchases: curWeekPur,
-        netProfit: curWeekRev - curWeekPur
+        personalExpenses: curWeekPersExp,
+        operationalExpenses: curWeekOperExp,
+        totalExpenses: curWeekExpTotal,
+        netProfit: curWeekRev - curWeekPur - curWeekExpTotal
       },
       monthly: {
         sales: curMonthRev,
         purchases: curMonthPur,
-        netProfit: curMonthRev - curMonthPur
+        personalExpenses: curMonthPersExp,
+        operationalExpenses: curMonthOperExp,
+        totalExpenses: curMonthExpTotal,
+        netProfit: curMonthRev - curMonthPur - curMonthExpTotal
       }
     }
   };
@@ -932,16 +970,21 @@ app.get('/api/ledger/growth', async function(req, res) {
   try {
     var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
+    var min30 = shiftDateStr(anchorDate, -29);
     var salesEntries = await LedgerEntry.find({
       dateStr: { $gte: minDate, $lte: anchorDate }
     }).lean();
     var purchaseEntries = await PurchaseEntry.find({
-      dateStr: { $gte: shiftDateStr(anchorDate, -29), $lte: anchorDate }
+      dateStr: { $gte: min30, $lte: anchorDate }
+    }).lean();
+    var expenseEntries = await ExpenseEntry.find({
+      dateStr: { $gte: min30, $lte: anchorDate }
     }).lean();
 
     var analytics = computeAnalyticsFromEntries(
       salesEntries,
       purchaseEntries,
+      expenseEntries,
       anchorDate,
       req.query.fromTime,
       req.query.toTime
@@ -973,19 +1016,25 @@ app.get('/api/ledger/export', async function(req, res) {
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
 
     var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
+    var filteredExpenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
 
     var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
+    var min30 = shiftDateStr(anchorDate, -29);
     var growthSales = await LedgerEntry.find({
       dateStr: { $gte: minDate, $lte: anchorDate }
     }).lean();
     var growthPurchases = await PurchaseEntry.find({
-      dateStr: { $gte: shiftDateStr(anchorDate, -29), $lte: anchorDate }
+      dateStr: { $gte: min30, $lte: anchorDate }
+    }).lean();
+    var growthExpenses = await ExpenseEntry.find({
+      dateStr: { $gte: min30, $lte: anchorDate }
     }).lean();
 
     var analytics = computeAnalyticsFromEntries(
       growthSales,
       growthPurchases,
+      growthExpenses,
       anchorDate,
       req.query.fromTime,
       req.query.toTime
@@ -1031,7 +1080,16 @@ app.get('/api/ledger/export', async function(req, res) {
     var totalPurchaseCost = purchases.reduce(function(acc, p) {
       return acc + Number(p.amount || 0);
     }, 0);
-    var periodProfit = totalRevenue - totalPurchaseCost;
+
+    var filteredPersonalExp = 0;
+    var filteredOperationalExp = 0;
+    filteredExpenses.forEach(function(ex) {
+      var amt = Number(ex.amount || 0);
+      if (String(ex.expenseType || '').toUpperCase() === 'PERSONAL') filteredPersonalExp += amt;
+      else filteredOperationalExp += amt;
+    });
+    var filteredTotalExp = filteredPersonalExp + filteredOperationalExp;
+    var periodProfit = totalRevenue - totalPurchaseCost - filteredTotalExp;
 
     var abv = totalBills > 0 ? Number((totalRevenue / totalBills).toFixed(2)) : 0;
     var upt = totalBills > 0 ? Number((totalQty / totalBills).toFixed(2)) : 0;
@@ -1047,11 +1105,11 @@ app.get('/api/ledger/export', async function(req, res) {
     summarySheet.columns = [
       { width: 32 },
       { width: 20 },
-      { width: 36 },
+      { width: 42 },
       { width: 22 }
     ];
 
-    var titleRow = summarySheet.addRow(['DAILY SALES LEDGER - KPI, PROFIT & ITEM REPORT']);
+    var titleRow = summarySheet.addRow(['DAILY SALES LEDGER - KPI, ACTUAL PROFIT & ITEM REPORT']);
     summarySheet.mergeCells('A1:D1');
     titleRow.height = 32;
     titleRow.getCell(1).font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
@@ -1084,10 +1142,12 @@ app.get('/api/ledger/export', async function(req, res) {
       ['Total Markdown (₹)', totalMarkdown, 'Manual item discounts', 'Discount'],
       ['Total Revenue (₹)', totalRevenue, 'Net sales after markdown', 'INR'],
       ['Total Raw Purchases (₹)', totalPurchaseCost, 'Raw materials & stock purchases', 'Cost'],
-      ['Filtered Net Profit (₹)', periodProfit, 'Filtered Sales - Filtered Purchases', periodProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Daily Profit (₹)', analytics.profit.daily.netProfit, anchorDate + ': Sales ₹' + analytics.profit.daily.sales + ' - Raw ₹' + analytics.profit.daily.purchases, analytics.profit.daily.netProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Weekly Profit - Mon-Sun (₹)', analytics.profit.weekly.netProfit, 'Mon-Sun (' + analytics.profit.weekly.start + ' to ' + analytics.profit.weekly.end + '): Sales ₹' + analytics.profit.weekly.sales + ' - Raw ₹' + analytics.profit.weekly.purchases, analytics.profit.weekly.netProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Monthly Profit - 30d (₹)', analytics.profit.monthly.netProfit, '30d Sales ₹' + analytics.profit.monthly.sales + ' - 30d Raw ₹' + analytics.profit.monthly.purchases, analytics.profit.monthly.netProfit >= 0 ? 'Profit' : 'Loss'],
+      ['Personal Expenses (₹)', filteredPersonalExp, 'Owner / personal expenses from Tally', 'Expense'],
+      ['Operational Expenses (₹)', filteredOperationalExp, 'Rent, gas, electricity & daily ops', 'Expense'],
+      ['Filtered Actual Net Profit (₹)', periodProfit, 'Sales - Purchases - Personal - Operational', periodProfit >= 0 ? 'Profit' : 'Loss'],
+      ['Daily Actual Profit (₹)', analytics.profit.daily.netProfit, anchorDate + ': Sales ₹' + analytics.profit.daily.sales + ' - Pur ₹' + analytics.profit.daily.purchases + ' - Exp ₹' + analytics.profit.daily.totalExpenses, analytics.profit.daily.netProfit >= 0 ? 'Profit' : 'Loss'],
+      ['Weekly Actual Profit - Mon-Sun (₹)', analytics.profit.weekly.netProfit, 'Mon-Sun (' + analytics.profit.weekly.start + ' to ' + analytics.profit.weekly.end + '): Sales ₹' + analytics.profit.weekly.sales + ' - Pur ₹' + analytics.profit.weekly.purchases + ' - Exp ₹' + analytics.profit.weekly.totalExpenses, analytics.profit.weekly.netProfit >= 0 ? 'Profit' : 'Loss'],
+      ['Monthly Actual Profit - 30d (₹)', analytics.profit.monthly.netProfit, '30d Sales ₹' + analytics.profit.monthly.sales + ' - Pur ₹' + analytics.profit.monthly.purchases + ' - Exp ₹' + analytics.profit.monthly.totalExpenses, analytics.profit.monthly.netProfit >= 0 ? 'Profit' : 'Loss'],
       ['ABV (Avg Bill Value ₹)', abv, 'Revenue / Bills', 'Higher is better'],
       ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric'],
       ['Growth vs Same Day Last Week', analytics.sameDayLastWeek.label, anchorDate + ' vs 7 days ago', analytics.sameDayLastWeek.status],
@@ -1107,9 +1167,9 @@ app.get('/api/ledger/export', async function(req, res) {
           cell.alignment = { vertical: 'middle', horizontal: 'left' };
         } else if (colNumber === 2) {
           var fontColor = 'FF0F172A';
-          if (idx >= 5 && idx <= 8) {
+          if (idx >= 7 && idx <= 10) {
             fontColor = Number(r[1]) >= 0 ? 'FF059669' : 'FFDC2626';
-          } else if (idx >= 11) {
+          } else if (idx >= 13) {
             if (r[3] === 'Up') fontColor = 'FF059669';
             else if (r[3] === 'Down') fontColor = 'FFDC2626';
           }
@@ -1409,6 +1469,51 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.font = { size: 11, color: { argb: 'FF0F172A' } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
         if (colNumber === 1 || colNumber === 3 || colNumber === 5) {
+          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        } else {
+          cell.alignment = { vertical: 'middle', horizontal: 'left' };
+        }
+      });
+    });
+
+    var expSheet = workbook.addWorksheet('Expenses', {
+      views: [{ state: 'frozen', ySplit: 1 }]
+    });
+
+    expSheet.columns = [
+      { header: 'Date (IST)', key: 'date', width: 15 },
+      { header: 'Category', key: 'expenseType', width: 18 },
+      { header: 'Description', key: 'title', width: 28 },
+      { header: 'Mode', key: 'payMode', width: 14 },
+      { header: 'Note', key: 'note', width: 32 },
+      { header: 'Amount (₹)', key: 'amount', width: 18 }
+    ];
+
+    var eHeader = expSheet.getRow(1);
+    eHeader.height = 24;
+    eHeader.eachCell(function(cell) {
+      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    filteredExpenses.forEach(function(ex, idx) {
+      var eRow = expSheet.addRow({
+        date: ex.dateStr,
+        expenseType: String(ex.expenseType || '').toUpperCase(),
+        title: ex.title,
+        payMode: normalizePaymentMethod(ex.payMode),
+        note: ex.note || '-',
+        amount: Number(ex.amount || 0)
+      });
+      eRow.height = 22;
+      var eBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFFFFBEB';
+      eRow.eachCell(function(cell, colNumber) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: eBg } };
+        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+        if (colNumber === 1 || colNumber === 2 || colNumber === 4 || colNumber === 6) {
           cell.alignment = { vertical: 'middle', horizontal: 'center' };
         } else {
           cell.alignment = { vertical: 'middle', horizontal: 'left' };
@@ -2799,7 +2904,7 @@ function addExpenseEntry(expenseType, titleInputId, amtInputId, modeSelectId, no
     if (titleEl) titleEl.value = '';
     if (amtEl) amtEl.value = '';
     if (noteEl) noteEl.value = '';
-    showToast((expenseType === 'PERSONAL' ? 'Personal' : 'Operational') + ' expense saved!');
+    showToast((expenseType === 'PERSONAL' ? 'Personal' : 'Operational') + ' expense saved & deducted from Profit!');
     loadTallyExpenses();
   })
   .catch(function() {
@@ -2807,7 +2912,7 @@ function addExpenseEntry(expenseType, titleInputId, amtInputId, modeSelectId, no
     if (titleEl) titleEl.value = '';
     if (amtEl) amtEl.value = '';
     if (noteEl) noteEl.value = '';
-    showToast('Saved expense locally');
+    showToast('Saved expense locally & deducted from Profit');
     loadTallyExpenses();
   })
   .finally(function() {
@@ -2982,7 +3087,7 @@ function applyGrowthStat(elId, obj) {
 function applyProfitStat(elId, netProfit) {
   var el = byId(elId);
   if (!el) return;
-  var val = Number(netProfit || 0);
+  var val = Math.round(Number(netProfit || 0) * 100) / 100;
   var sign = val > 0 ? '+' : '';
   el.textContent = sign + '₹' + val;
   if (val > 0) el.style.color = '#10b981';
@@ -2996,6 +3101,12 @@ function loadGrowthAndProfit(combinedSales) {
   var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
   var anchorDate = dateVal || getTodayIST();
   var monSunWeek = getMonSunWeekRangeClient(anchorDate);
+
+  var localExpsAll = getLocalExpenses();
+  var filteredLocalExps = localExpsAll.filter(function(ex) {
+    if (dateVal && ex.dateStr !== dateVal) return false;
+    return true;
+  });
 
   fetch('/api/ledger/growth' + buildFilterQuery())
     .then(function(res) {
@@ -3034,9 +3145,44 @@ function loadGrowthAndProfit(combinedSales) {
         if (d >= curM && d <= anchorDate) addLocalPurM += a;
       });
 
-      var dProfit = ((data.profit && data.profit.daily && data.profit.daily.netProfit) || 0) + addLocalSalesD - addLocalPurD;
-      var wProfit = ((data.profit && data.profit.weekly && data.profit.weekly.netProfit) || 0) + addLocalSalesW - addLocalPurW;
-      var mProfit = ((data.profit && data.profit.monthly && data.profit.monthly.netProfit) || 0) + addLocalSalesM - addLocalPurM;
+      var addLocalPersD = 0, addLocalOperD = 0;
+      var addLocalPersW = 0, addLocalOperW = 0;
+      var addLocalPersM = 0, addLocalOperM = 0;
+
+      localExpsAll.forEach(function(ex) {
+        var d = ex.dateStr;
+        var a = Number(ex.amount || 0);
+        var isPers = String(ex.expenseType || '').toUpperCase() === 'PERSONAL';
+        if (d === anchorDate) {
+          if (isPers) addLocalPersD += a;
+          else addLocalOperD += a;
+        }
+        if (d >= monSunWeek.start && d <= monSunWeek.end) {
+          if (isPers) addLocalPersW += a;
+          else addLocalOperW += a;
+        }
+        if (d >= curM && d <= anchorDate) {
+          if (isPers) addLocalPersM += a;
+          else addLocalOperM += a;
+        }
+      });
+
+      var serverPersD = (data.profit && data.profit.daily && data.profit.daily.personalExpenses) || 0;
+      var serverOperD = (data.profit && data.profit.daily && data.profit.daily.operationalExpenses) || 0;
+
+      var dProfit = ((data.profit && data.profit.daily && data.profit.daily.netProfit) || 0) + addLocalSalesD - addLocalPurD - (addLocalPersD + addLocalOperD);
+      var wProfit = ((data.profit && data.profit.weekly && data.profit.weekly.netProfit) || 0) + addLocalSalesW - addLocalPurW - (addLocalPersW + addLocalOperW);
+      var mProfit = ((data.profit && data.profit.monthly && data.profit.monthly.netProfit) || 0) + addLocalSalesM - addLocalPurM - (addLocalPersM + addLocalOperM);
+
+      if (dateVal) {
+        setText('stat-ledger-pers-exp', String(Math.round((serverPersD + addLocalPersD) * 100) / 100));
+        setText('stat-ledger-oper-exp', String(Math.round((serverOperD + addLocalOperD) * 100) / 100));
+      } else {
+        var serverPersM = (data.profit && data.profit.monthly && data.profit.monthly.personalExpenses) || 0;
+        var serverOperM = (data.profit && data.profit.monthly && data.profit.monthly.operationalExpenses) || 0;
+        setText('stat-ledger-pers-exp', String(Math.round((serverPersM + addLocalPersM) * 100) / 100));
+        setText('stat-ledger-oper-exp', String(Math.round((serverOperM + addLocalOperM) * 100) / 100));
+      }
 
       applyProfitStat('stat-profit-daily', dProfit);
       applyProfitStat('stat-profit-weekly', wProfit);
@@ -3076,12 +3222,35 @@ function loadGrowthAndProfit(combinedSales) {
         if (d >= curM && d <= anchorDate) purM += a;
       });
 
+      var expPersD = 0, expOperD = 0, expW = 0, expM = 0;
+      localExpsAll.forEach(function(ex) {
+        var d = ex.dateStr;
+        var a = Number(ex.amount || 0);
+        var isPers = String(ex.expenseType || '').toUpperCase() === 'PERSONAL';
+        if (d === anchorDate) {
+          if (isPers) expPersD += a;
+          else expOperD += a;
+        }
+        if (d >= monSunWeek.start && d <= monSunWeek.end) expW += a;
+        if (d >= curM && d <= anchorDate) expM += a;
+      });
+
+      var totPersDisp = 0, totOperDisp = 0;
+      filteredLocalExps.forEach(function(ex) {
+        var a = Number(ex.amount || 0);
+        if (String(ex.expenseType || '').toUpperCase() === 'PERSONAL') totPersDisp += a;
+        else totOperDisp += a;
+      });
+
+      setText('stat-ledger-pers-exp', String(Math.round(totPersDisp * 100) / 100));
+      setText('stat-ledger-oper-exp', String(Math.round(totOperDisp * 100) / 100));
+
       applyGrowthStat('stat-growth-sdlw', calcGrowthClient(cD, pD));
       applyGrowthStat('stat-growth-lw', calcGrowthClient(cW, pW));
       applyGrowthStat('stat-growth-lm', calcGrowthClient(cM, pM));
-      applyProfitStat('stat-profit-daily', cD - purD);
-      applyProfitStat('stat-profit-weekly', cW - purW);
-      applyProfitStat('stat-profit-monthly', cM - purM);
+      applyProfitStat('stat-profit-daily', cD - purD - (expPersD + expOperD));
+      applyProfitStat('stat-profit-weekly', cW - purW - expW);
+      applyProfitStat('stat-profit-monthly', cM - purM - expM);
     });
 }
 
@@ -4645,7 +4814,7 @@ app.get('/', function(req, res) {
           <div class="exp-box">
             <div class="exp-box-head">
               <h3>Personal Expense Entry</h3>
-              <span class="purchase-sub">Owner / personal draw</span>
+              <span class="purchase-sub">Subtracts from Ledger Profit</span>
             </div>
             <form class="exp-form" id="personal-expense-form">
               <input type="text" id="pers-exp-title" placeholder="Expense item (e.g., Lunch, Travel)" required />
@@ -4678,7 +4847,7 @@ app.get('/', function(req, res) {
           <div class="exp-box">
             <div class="exp-box-head">
               <h3>Operational Expense Entry</h3>
-              <span class="purchase-sub">Rent, electricity, gas, bags</span>
+              <span class="purchase-sub">Subtracts from Ledger Profit</span>
             </div>
             <form class="exp-form" id="operational-expense-form">
               <input type="text" id="oper-exp-title" placeholder="Expense item (e.g., Gas, Electricity, Carrybag)" required />
@@ -4743,15 +4912,23 @@ app.get('/', function(req, res) {
             <div class="stat-value" style="color:#f87171;">₹<span id="stat-purchases">0</span></div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Daily Profit</div>
+            <div class="stat-label">Personal Exp</div>
+            <div class="stat-value" style="color:#f87171;">₹<span id="stat-ledger-pers-exp">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Operational Exp</div>
+            <div class="stat-value" style="color:#fb923c;">₹<span id="stat-ledger-oper-exp">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Daily Actual Profit</div>
             <div class="stat-value" id="stat-profit-daily">₹0</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Weekly Profit (Mon–Sun)</div>
+            <div class="stat-label">Weekly Actual Profit</div>
             <div class="stat-value" id="stat-profit-weekly">₹0</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Monthly Profit (30d)</div>
+            <div class="stat-label">Monthly Actual Profit</div>
             <div class="stat-value" id="stat-profit-monthly">₹0</div>
           </div>
           <div class="stat-box">
