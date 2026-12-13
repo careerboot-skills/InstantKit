@@ -28,15 +28,13 @@ const MENU_ITEMS = [
 ];
 
 const PERSONAL_EXPENSE_KEYWORDS = [
-  'personal', 'home', 'ghar', 'room rent', 'kiraya', 'family', 'kharcha',
-  'medicine', 'medical', 'doctor', 'hospital', 'health', 'gym', 'clothes',
-  'kapde', 'shoe', 'shoes', 'haircut', 'salon', 'mobile recharge', 'recharge',
-  'petrol personal', 'bike personal', 'gift', 'donation', 'ration home', 'self'
+  'personal', 'Food', 'petrol', 'Conveyance', 'kiraya', 'Gaurav', 'Saurabh',
+  'Suraj', 'medical', 'petrol personal', 'bike personal', 'gift', 'donation', 'personal expense', 'self'
 ];
 
 const OPERATIONAL_EXPENSE_KEYWORDS = [
   'operational', 'ops', 'cafe', 'shop', 'store', 'business', 'raw', 'milk',
-  'doodh', 'tea', 'chai', 'patti', 'sugar', 'chini', 'adrak', 'ginger',
+  'doodh', 'tea', 'chai', 'Chai patti', 'sugar', 'chini', 'adrak', 'ginger',
   'elaichi', 'laung', 'momo', 'momos', 'paneer', 'veg', 'maida', 'atta',
   'oil', 'tel', 'bun', 'makkhan', 'butter', 'cookie', 'cookies', 'biscuit',
   'cigarette', 'cig', 'pani', 'water', 'bottle', 'gas', 'cylinder', 'lpg',
