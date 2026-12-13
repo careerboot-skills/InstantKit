@@ -41,10 +41,9 @@ function matchExactMenuItem(rawTitle) {
     if (exactWithPrice) return exactWithPrice;
   }
 
-  var exactName = MENU_ITEMS.find(function(m) {
+  return MENU_ITEMS.find(function(m) {
     return m.name.toLowerCase() === cleaned || m.id === cleaned;
-  });
-  return exactName || null;
+  }) || null;
 }
 
 function resolveMenuItemName(rawName, rawPrice) {
@@ -160,6 +159,8 @@ const expenseEntrySchema = new mongoose.Schema({
 
 const tallyEntrySchema = new mongoose.Schema({
   dateStr: { type: String, required: true, unique: true },
+  fromTime: { type: String, default: '' },
+  toTime: { type: String, default: '' },
   openingCash: { type: Number, default: 0 },
   cashCounted: { type: Number, default: 0 },
   upiReceived: { type: Number, default: 0 },
@@ -377,6 +378,7 @@ function calcGrowth(currentVal, prevVal) {
 
 function computeAnalyticsFromEntries(salesEntries, expenseEntries, anchorDateStr, fromTime, toTime) {
   var filteredSales = filterByTimePeriod(salesEntries, fromTime, toTime);
+  var filteredExpenses = filterByTimePeriod(expenseEntries || [], fromTime, toTime);
 
   var sameDayPrevStr = shiftDateStr(anchorDateStr, -7);
   var monSunWeek = getMonSunWeekRange(anchorDateStr);
@@ -411,7 +413,7 @@ function computeAnalyticsFromEntries(salesEntries, expenseEntries, anchorDateStr
   var curMonthPersExp = 0;
   var curMonthOperExp = 0;
 
-  (expenseEntries || []).forEach(function(ex) {
+  filteredExpenses.forEach(function(ex) {
     var d = ex.dateStr;
     var amt = Number(ex.amount || 0);
     var isPers = String(ex.expenseType || '').toUpperCase() === 'PERSONAL';
@@ -539,6 +541,7 @@ app.get('/api/expenses', async function(req, res) {
       filter.expenseType = String(req.query.type).toUpperCase();
     }
     var expenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
+    expenses = filterByTimePeriod(expenses, req.query.fromTime, req.query.toTime);
     res.json({ expenses: expenses });
   } catch (err) {
     console.error('Expense fetch error:', err);
@@ -567,9 +570,10 @@ app.post('/api/expenses', async function(req, res) {
 
     var syncedItem = null;
     var inventorySynced = false;
+    var menuMatch = null;
 
     if (expenseType === 'OPERATIONAL') {
-      var menuMatch = matchExactMenuItem(title);
+      menuMatch = matchExactMenuItem(title);
       if (menuMatch) {
         syncedItem = await addStockToInventory(
           menuMatch.id,
@@ -701,6 +705,8 @@ app.post('/api/tally', async function(req, res) {
   try {
     var body = req.body || {};
     var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
+    var fromTime = body.fromTime ? String(body.fromTime).trim() : '';
+    var toTime = body.toTime ? String(body.toTime).trim() : '';
     var openingCash = Math.round((Number(body.openingCash) || 0) * 100) / 100;
     var cashCounted = Math.round((Number(body.cashCounted) || 0) * 100) / 100;
     var upiReceived = Math.round((Number(body.upiReceived) || 0) * 100) / 100;
@@ -711,6 +717,8 @@ app.post('/api/tally', async function(req, res) {
       {
         $set: {
           dateStr: dateStr,
+          fromTime: fromTime,
+          toTime: toTime,
           openingCash: openingCash,
           cashCounted: cashCounted,
           upiReceived: upiReceived,
@@ -824,6 +832,7 @@ app.post('/api/ruq-kar/:id/items', async function(req, res) {
         found.qty += qty;
         found.markdown = Math.max(0, Math.min(found.price * found.qty, Number(found.markdown || 0) + md));
         found.subtotal = Math.max(0, (found.price * found.qty) - found.markdown);
+        found.addedAt = new Date();
       } else {
         var gross = price * qty;
         var clampedMd = Math.max(0, Math.min(gross, md));
@@ -974,6 +983,7 @@ app.get('/api/ledger/export', async function(req, res) {
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
 
     var filteredExpenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
+    filteredExpenses = filterByTimePeriod(filteredExpenses, req.query.fromTime, req.query.toTime);
 
     var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
@@ -1339,6 +1349,7 @@ app.get('/api/ledger/export', async function(req, res) {
 
     expSheet.columns = [
       { header: 'Date', key: 'date', width: 14 },
+      { header: 'Time', key: 'time', width: 14 },
       { header: 'Type', key: 'expenseType', width: 15 },
       { header: 'Item', key: 'title', width: 26 },
       { header: 'Qty', key: 'qty', width: 9 },
@@ -1357,8 +1368,17 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     filteredExpenses.forEach(function(ex, idx) {
+      var timeStr = ex.createdAt
+        ? new Date(ex.createdAt).toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true
+          })
+        : '—';
       var eRow = expSheet.addRow({
         date: ex.dateStr,
+        time: timeStr,
         expenseType: String(ex.expenseType || '').toUpperCase(),
         title: ex.title,
         qty: Number(ex.qty || 1),
@@ -1372,7 +1392,7 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: eBg } };
         cell.font = { size: 10.5, color: { argb: 'FF0F172A' } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        cell.alignment = { vertical: 'middle', horizontal: colNumber === 3 ? 'left' : 'center' };
+        cell.alignment = { vertical: 'middle', horizontal: colNumber === 4 ? 'left' : 'center' };
       });
     });
 
@@ -1411,6 +1431,18 @@ function byId(id) { return document.getElementById(id); }
 function setText(id, text) { var el = byId(id); if (el) el.textContent = text; }
 function r2(n) { return Math.round(Number(n || 0) * 100) / 100; }
 
+function formatTimeIST(isoOrDate) {
+  if (!isoOrDate) return '—';
+  var d = new Date(isoOrDate);
+  if (isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
 function getItemSubtotal(item) {
   var gross = Number(item.price || 0) * Number(item.qty || 0);
   var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
@@ -1427,6 +1459,16 @@ function getISTTimeHHMM(dateStr) {
   var d = new Date(dateStr);
   var ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(11, 16);
+}
+
+function filterEntriesByTimeClient(list, fromTime, toTime) {
+  return (list || []).filter(function(item) {
+    if (!fromTime && !toTime) return true;
+    var hhmm = getISTTimeHHMM(item.createdAt);
+    if (fromTime && hhmm < fromTime) return false;
+    if (toTime && hhmm > toTime) return false;
+    return true;
+  });
 }
 
 function shiftDateStrClient(dateStr, deltaDays) {
@@ -1677,7 +1719,7 @@ function renderInventoryUI() {
 
   if (!tbody) return;
   if (inventoryItems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No stock</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No stock</td></tr>';
     return;
   }
 
@@ -1689,6 +1731,7 @@ function renderInventoryUI() {
       '<td><span class="dot" style="background:' + color + ';"></span><strong>' + it.productName + '</strong>' + (it.price ? (' <span class="muted">₹' + it.price + '</span>') : '') + '</td>' +
       '<td><div class="bar-wrap"><div class="bar-fill" style="width:' + pct + '%;background:' + color + ';"></div></div> <strong>' + q + '</strong></td>' +
       '<td class="muted">' + (it.note || '—') + '</td>' +
+      '<td class="muted" style="white-space:nowrap;">' + formatTimeIST(it.updatedAt) + '</td>' +
       '<td style="white-space:nowrap;">' +
         '<button type="button" class="qty-btn" style="display:inline-flex;margin-right:4px;" data-inv-action="dec" data-inv-key="' + it.productKey + '">-</button>' +
         '<button type="button" class="qty-btn" style="display:inline-flex;" data-inv-action="inc" data-inv-key="' + it.productKey + '">+</button>' +
@@ -2007,6 +2050,7 @@ function renderRuqKarUI() {
 
   if (!activeAcc) {
     setText('rk-active-title', 'Select Customer');
+    setText('rk-active-time', '—');
     if (itemsEl) itemsEl.innerHTML = '<div class="cart-empty">—</div>';
     setText('rk-active-qty', '0'); setText('rk-active-total', '0');
     if (settleBtn) settleBtn.disabled = true;
@@ -2015,6 +2059,7 @@ function renderRuqKarUI() {
   }
 
   setText('rk-active-title', activeAcc.customerName);
+  setText('rk-active-time', formatTimeIST(activeAcc.updatedAt || activeAcc.createdAt));
   if (delBtn) delBtn.disabled = false;
 
   if (!activeAcc.items || activeAcc.items.length === 0) {
@@ -2027,7 +2072,10 @@ function renderRuqKarUI() {
   if (itemsEl) {
     itemsEl.innerHTML = activeAcc.items.map(function(it, idx) {
       return '<div class="cart-row">' +
-        '<div class="cart-row-info"><span class="cart-row-title">' + it.name + '</span><span class="cart-row-sub">₹' + it.subtotal + '</span></div>' +
+        '<div class="cart-row-info">' +
+          '<span class="cart-row-title">' + it.name + '</span>' +
+          '<span class="cart-row-sub">₹' + it.subtotal + (it.addedAt ? (' • ' + formatTimeIST(it.addedAt)) : '') + '</span>' +
+        '</div>' +
         '<div class="qty-controls">' +
           '<button type="button" class="qty-btn" data-rk-action="dec" data-idx="' + idx + '">-</button>' +
           '<span class="qty-val">' + it.qty + '</span>' +
@@ -2093,15 +2141,17 @@ function createOrSelectRuqKarCustomer(e) {
 function addItemToSelectedRuqKar(item) {
   var acc = getSelectedRuqKarAccount();
   if (!acc) { showToast('Select customer'); return; }
+  var nowIso = new Date().toISOString();
   var updatedItems = (acc.items || []).map(function(i) { return Object.assign({}, i); });
   var existing = updatedItems.find(function(i) { return (i.itemId && i.itemId === item.id) || (i.name === item.name && Number(i.price) === Number(item.price)); });
   if (existing) {
     existing.qty += 1;
     existing.subtotal = Math.max(0, (existing.price * existing.qty) - Number(existing.markdown || 0));
+    existing.addedAt = nowIso;
   } else {
-    updatedItems.push({ itemId: item.id, name: item.name, price: item.price, qty: 1, markdown: 0, subtotal: item.price });
+    updatedItems.push({ itemId: item.id, name: item.name, price: item.price, qty: 1, markdown: 0, subtotal: item.price, addedAt: nowIso });
   }
-  acc.items = updatedItems; acc.updatedAt = new Date().toISOString();
+  acc.items = updatedItems; acc.updatedAt = nowIso;
   recomputeAccountTotals(acc); saveLocalRuqKar(ruqKarAccounts); renderRuqKarUI();
   if (String(acc._id).indexOf('local_rk_') !== 0) {
     fetch('/api/ruq-kar/' + acc._id + '/items', {
@@ -2204,6 +2254,14 @@ function getTallyDate() {
   var el = byId('tally-date');
   return (el && el.value) ? el.value : getTodayIST();
 }
+function getTallyFromTime() {
+  var el = byId('tally-from-time');
+  return el ? el.value : '';
+}
+function getTallyToTime() {
+  var el = byId('tally-to-time');
+  return el ? el.value : '';
+}
 
 var tallyState = {
   cashSales: 0,
@@ -2266,10 +2324,11 @@ function renderExpenseLists(expenses) {
   var persBody = byId('personal-expense-body');
   if (persBody) {
     persBody.innerHTML = persList.length === 0
-      ? '<tr><td colspan="4" class="empty-cell">—</td></tr>'
+      ? '<tr><td colspan="5" class="empty-cell">—</td></tr>'
       : persList.map(function(e) {
           var pm = (e.payMode || 'CASH').toUpperCase();
           return '<tr>' +
+            '<td class="muted" style="white-space:nowrap;">' + formatTimeIST(e.createdAt) + '</td>' +
             '<td><strong>' + e.title + '</strong></td>' +
             '<td><span class="pay-badge ' + (pm === 'ONLINE' ? 'online' : 'cash') + '">' + (pm === 'ONLINE' ? 'UPI' : 'CASH') + '</span></td>' +
             '<td class="neg-val">₹' + Number(e.amount || 0).toFixed(0) + '</td>' +
@@ -2281,7 +2340,7 @@ function renderExpenseLists(expenses) {
   var operBody = byId('operational-expense-body');
   if (operBody) {
     operBody.innerHTML = operList.length === 0
-      ? '<tr><td colspan="5" class="empty-cell">—</td></tr>'
+      ? '<tr><td colspan="6" class="empty-cell">—</td></tr>'
       : operList.map(function(e) {
           var pm = (e.payMode || 'CASH').toUpperCase();
           var q = Number(e.qty || 1);
@@ -2289,6 +2348,7 @@ function renderExpenseLists(expenses) {
             ? '<span class="pay-badge cash" title="Added to Stock">+' + q + ' STK</span>'
             : '<span class="muted">—</span>';
           return '<tr>' +
+            '<td class="muted" style="white-space:nowrap;">' + formatTimeIST(e.createdAt) + '</td>' +
             '<td><strong>' + e.title + '</strong></td>' +
             '<td><span class="pay-badge ' + (pm === 'ONLINE' ? 'online' : 'cash') + '">' + (pm === 'ONLINE' ? 'UPI' : 'CASH') + '</span></td>' +
             '<td>' + syncPill + '</td>' +
@@ -2301,12 +2361,26 @@ function renderExpenseLists(expenses) {
 
 function loadTallySection() {
   var dateStr = getTallyDate();
-  var localEntries = getLocalEntries().filter(function(e) { return e.dateStr === dateStr; });
-  var localExps = getLocalExpenses().filter(function(e) { return e.dateStr === dateStr; });
+  var fromTime = getTallyFromTime();
+  var toTime = getTallyToTime();
+  var timeQuery = '';
+  if (fromTime) timeQuery += '&fromTime=' + encodeURIComponent(fromTime);
+  if (toTime) timeQuery += '&toTime=' + encodeURIComponent(toTime);
+
+  var localEntries = filterEntriesByTimeClient(
+    getLocalEntries().filter(function(e) { return e.dateStr === dateStr; }),
+    fromTime,
+    toTime
+  );
+  var localExps = filterEntriesByTimeClient(
+    getLocalExpenses().filter(function(e) { return e.dateStr === dateStr; }),
+    fromTime,
+    toTime
+  );
 
   Promise.all([
-    fetch('/api/ledger?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { entries: [] }; }).catch(function() { return { entries: [] }; }),
-    fetch('/api/expenses?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { expenses: [] }; }).catch(function() { return { expenses: [] }; }),
+    fetch('/api/ledger?date=' + encodeURIComponent(dateStr) + timeQuery).then(function(r) { return r.ok ? r.json() : { entries: [] }; }).catch(function() { return { entries: [] }; }),
+    fetch('/api/expenses?date=' + encodeURIComponent(dateStr) + timeQuery).then(function(r) { return r.ok ? r.json() : { expenses: [] }; }).catch(function() { return { expenses: [] }; }),
     fetch('/api/tally?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { tally: null }; }).catch(function() { return { tally: null }; })
   ]).then(function(results) {
     var allSales = (results[0].entries || []).concat(localEntries);
@@ -2332,10 +2406,14 @@ function loadTallySection() {
     tallyState.cashExpenses = cExp;
     tallyState.upiExpenses = uExp;
 
-    if (byId('tally-opening-cash')) byId('tally-opening-cash').value = t ? (t.openingCash || 0) : 0;
-    if (byId('tally-cash-counted')) byId('tally-cash-counted').value = t ? (t.cashCounted || 0) : 0;
-    if (byId('tally-upi-received')) byId('tally-upi-received').value = t ? (t.upiReceived !== undefined ? t.upiReceived : 707) : 707;
-    if (byId('tally-note')) byId('tally-note').value = t ? (t.note || '') : '';
+    if (t) {
+      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = Number(t.openingCash || 0);
+      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = Number(t.cashCounted || 0);
+      if (byId('tally-upi-received')) byId('tally-upi-received').value = Number(t.upiReceived || 0);
+      if (byId('tally-note')) byId('tally-note').value = t.note || '';
+      if (t.fromTime && byId('tally-from-time') && !byId('tally-from-time').value) byId('tally-from-time').value = t.fromTime;
+      if (t.toTime && byId('tally-to-time') && !byId('tally-to-time').value) byId('tally-to-time').value = t.toTime;
+    }
 
     renderExpenseLists(allExps);
     recalculateTallyUI();
@@ -2402,6 +2480,8 @@ function saveTallySection(e) {
   var dateStr = getTallyDate();
   var payload = {
     dateStr: dateStr,
+    fromTime: getTallyFromTime(),
+    toTime: getTallyToTime(),
     openingCash: parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0,
     cashCounted: parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0,
     upiReceived: parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0,
@@ -2454,17 +2534,13 @@ function renderLedgerRows(entries) {
           ? '<span class="pay-badge online">UPI</span>'
           : '<span class="pay-badge cash">CASH</span>';
 
-        var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
-          timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true
-        });
-
         var pills = (entry.items || []).map(function(i) {
           var md = Number(i.markdown || 0);
           return '<span class="pill">' + i.name + ' ×' + i.qty + (md > 0 ? ' (-₹' + md + ')' : '') + '</span>';
         }).join('');
 
         return '<tr>' +
-          '<td class="muted" style="white-space:nowrap;">' + timeStr + '</td>' +
+          '<td class="muted" style="white-space:nowrap;">' + formatTimeIST(entry.createdAt) + '</td>' +
           '<td>' + pmBadge + '</td>' +
           '<td><div class="item-pills">' + pills + '</div></td>' +
           '<td><strong>' + entry.totalQty + '</strong></td>' +
@@ -2512,7 +2588,7 @@ function loadGrowthAndProfit(combinedSales) {
   var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
   var anchorDate = dateVal || getTodayIST();
   var monSunWeek = getMonSunWeekRangeClient(anchorDate);
-  var localExpsAll = getLocalExpenses();
+  var localExpsAll = filterEntriesByTimeClient(getLocalExpenses(), fromTime, toTime);
 
   fetch('/api/ledger/growth' + buildFilterQuery())
     .then(function(res) { if (!res.ok) throw new Error(); return res.json(); })
@@ -2521,12 +2597,7 @@ function loadGrowthAndProfit(combinedSales) {
       applyGrowthStat('stat-growth-lw', data.lastWeek);
       applyGrowthStat('stat-growth-lm', data.lastMonth);
 
-      var localSales = getLocalEntries().filter(function(e) {
-        var hhmm = getISTTimeHHMM(e.createdAt);
-        if (fromTime && hhmm < fromTime) return false;
-        if (toTime && hhmm > toTime) return false;
-        return true;
-      });
+      var localSales = filterEntriesByTimeClient(getLocalEntries(), fromTime, toTime);
       var curM = shiftDateStrClient(anchorDate, -29);
 
       var addSD = 0, addSW = 0, addSM = 0;
@@ -2609,13 +2680,11 @@ function loadLedger() {
   var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
   var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
 
-  var localEntries = getLocalEntries().filter(function(e) {
-    if (dateVal && e.dateStr !== dateVal) return false;
-    var hhmm = getISTTimeHHMM(e.createdAt);
-    if (fromTime && hhmm < fromTime) return false;
-    if (toTime && hhmm > toTime) return false;
-    return true;
-  });
+  var localEntries = filterEntriesByTimeClient(
+    getLocalEntries().filter(function(e) { return !dateVal || e.dateStr === dateVal; }),
+    fromTime,
+    toTime
+  );
 
   fetch('/api/ledger' + buildFilterQuery())
     .then(function(res) { if (!res.ok) throw new Error(); return res.json(); })
@@ -2740,6 +2809,14 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   on('tally-date', 'change', loadTallySection);
+  on('tally-from-time', 'change', loadTallySection);
+  on('tally-to-time', 'change', loadTallySection);
+  on('tally-reset-time-btn', 'click', function() {
+    if (byId('tally-from-time')) byId('tally-from-time').value = '';
+    if (byId('tally-to-time')) byId('tally-to-time').value = '';
+    loadTallySection();
+  });
+
   ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
     on(id, 'input', recalculateTallyUI);
   });
@@ -2751,13 +2828,6 @@ document.addEventListener('DOMContentLoaded', function() {
     var expectedUpi = r2(tallyState.upiSales - tallyState.upiExpenses);
     if (byId('tally-cash-counted')) byId('tally-cash-counted').value = expectedGalla;
     if (byId('tally-upi-received')) byId('tally-upi-received').value = expectedUpi;
-    recalculateTallyUI();
-    saveTallySection();
-  });
-
-  on('preset-707-btn', 'click', function() {
-    if (byId('tally-cash-counted')) byId('tally-cash-counted').value = 0;
-    if (byId('tally-upi-received')) byId('tally-upi-received').value = 707;
     recalculateTallyUI();
     saveTallySection();
   });
@@ -3567,6 +3637,7 @@ app.get('/', function(req, res) {
               <th>Item</th>
               <th>Level</th>
               <th>Note</th>
+              <th>Time</th>
               <th>+/-</th>
               <th></th>
             </tr>
@@ -3600,6 +3671,7 @@ app.get('/', function(req, res) {
         <div class="cart-panel">
           <div class="cart-header">
             <h2 id="rk-active-title">Select Customer</h2>
+            <span class="muted" style="font-size:0.75rem;" id="rk-active-time">—</span>
           </div>
           <div class="cart-items" id="rk-active-items">
             <div class="cart-empty">—</div>
@@ -3678,11 +3750,13 @@ app.get('/', function(req, res) {
     <section id="tally-view" class="view">
       <div class="card-panel">
         <div class="panel-head">
-          <h2>MeraGalla &amp; UPI Reconciliation</h2>
+          <h2>MeraGalla &amp; UPI</h2>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <input type="date" id="tally-date" />
-            <button type="button" id="preset-707-btn" class="btn-ghost">Set ₹0 / ₹707</button>
-            <button type="button" id="auto-match-btn" class="btn-green">Auto-Match</button>
+            <input type="time" id="tally-from-time" />
+            <input type="time" id="tally-to-time" />
+            <button type="button" id="tally-reset-time-btn" class="btn-ghost">All Time</button>
+            <button type="button" id="auto-match-btn" class="btn-green">Calculate &amp; Match</button>
           </div>
         </div>
 
@@ -3730,14 +3804,14 @@ app.get('/', function(req, res) {
             </div>
             <div class="field-group">
               <label for="tally-upi-received">UPI Actual (₹)</label>
-              <input type="number" id="tally-upi-received" value="707" step="0.01" />
+              <input type="number" id="tally-upi-received" value="0" step="0.01" />
             </div>
             <div class="field-group">
               <label for="tally-note">Note</label>
               <input type="text" id="tally-note" placeholder="Optional" />
             </div>
           </div>
-          <button type="submit" id="tally-save-btn" class="btn-primary">Save Reconciliation</button>
+          <button type="submit" id="tally-save-btn" class="btn-primary">Save</button>
         </form>
 
         <div class="exp-grid">
@@ -3757,7 +3831,7 @@ app.get('/', function(req, res) {
             </form>
             <div class="table-wrap" style="margin-bottom:0;">
               <table>
-                <thead><tr><th>Item</th><th>Mode</th><th>₹</th><th></th></tr></thead>
+                <thead><tr><th>Time</th><th>Item</th><th>Mode</th><th>₹</th><th></th></tr></thead>
                 <tbody id="personal-expense-body"></tbody>
               </table>
             </div>
@@ -3765,7 +3839,7 @@ app.get('/', function(req, res) {
 
           <div class="exp-box">
             <div class="panel-head">
-              <h3>Operational Expense (+Stock if Menu)</h3>
+              <h3>Operational Expense</h3>
               <span class="neg-val" id="tally-operational-exp-total">₹0</span>
             </div>
             <form class="exp-form-oper" id="operational-expense-form">
@@ -3780,7 +3854,7 @@ app.get('/', function(req, res) {
             </form>
             <div class="table-wrap" style="margin-bottom:0;">
               <table>
-                <thead><tr><th>Item</th><th>Mode</th><th>Stock</th><th>₹</th><th></th></tr></thead>
+                <thead><tr><th>Time</th><th>Item</th><th>Mode</th><th>Stock</th><th>₹</th><th></th></tr></thead>
                 <tbody id="operational-expense-body"></tbody>
               </table>
             </div>
