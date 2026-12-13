@@ -7,24 +7,24 @@ const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/cafe_ledger';
 
 const MENU_ITEMS = [
-  { id: 'cutting chai-6', name: 'Cutting Chai', price: 6 },
-  { id: 'some chai-10', name: 'Some Chai', price: 10 },
-  { id: 'full chai-12', name: 'Full Chai', price: 12 },
-  { id: 'extra chai-15', name: 'Extra Chai', price: 15 },
-  { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18 },
-  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10 },
-  { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20 },
-  { id: 'veg.momo-30', name: 'Veg.Momo', price: 30 },
-  { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40 },
-  { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45 },
-  { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50 },
-  { id: 'cookie-5', name: 'Cookie', price: 5 },
-  { id: 'cookie-10', name: 'Cookie', price: 10 },
-  { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30 },
-  { id: 'cigarette-10', name: 'Cigarette', price: 10 },
-  { id: 'cigarette-15', name: 'Cigarette', price: 15 },
-  { id: 'pani-10', name: 'Pani', price: 10 },
-  { id: 'pani-20', name: 'Pani', price: 20 }
+  { id: 'cutting chai-6', name: 'Cutting Chai', price: 6, cat: 'Chai' },
+  { id: 'some chai-10', name: 'Some Chai', price: 10, cat: 'Chai' },
+  { id: 'full chai-12', name: 'Full Chai', price: 12, cat: 'Chai' },
+  { id: 'extra chai-15', name: 'Extra Chai', price: 15, cat: 'Chai' },
+  { id: 'kullhad chai-18', name: 'Kullhad Chai', price: 18, cat: 'Chai' },
+  { id: 'momo ²pcs-10', name: 'Momo ²pcs', price: 10, cat: 'Momos' },
+  { id: 'momo ³pcs-20', name: 'Momo ³pcs', price: 20, cat: 'Momos' },
+  { id: 'veg.momo-30', name: 'Veg.Momo', price: 30, cat: 'Momos' },
+  { id: 'veg.momo fry-40', name: 'Veg.Momo fry', price: 40, cat: 'Momos' },
+  { id: 'paneer.momo-45', name: 'Paneer.Momo', price: 45, cat: 'Momos' },
+  { id: 'paneer.momo fry-50', name: 'Paneer.Momo fry', price: 50, cat: 'Momos' },
+  { id: 'cookie-5', name: 'Cookie', price: 5, cat: 'Snacks' },
+  { id: 'cookie-10', name: 'Cookie', price: 10, cat: 'Snacks' },
+  { id: 'bun makkhan-30', name: 'Bun Makkhan', price: 30, cat: 'Snacks' },
+  { id: 'cigarette-10', name: 'Cigarette', price: 10, cat: 'Other' },
+  { id: 'cigarette-15', name: 'Cigarette', price: 15, cat: 'Other' },
+  { id: 'pani-10', name: 'Pani', price: 10, cat: 'Other' },
+  { id: 'pani-20', name: 'Pani', price: 20, cat: 'Other' }
 ];
 
 function resolveMenuItemName(rawName, rawPrice) {
@@ -37,56 +37,22 @@ function resolveMenuItemName(rawName, rawPrice) {
   });
   if (exact) return exact.name;
 
-  if (lower.indexOf('chai') !== -1) {
-    var chaiMatch = MENU_ITEMS.find(function(m) {
-      return m.name.toLowerCase().indexOf('chai') !== -1 && Number(m.price) === price;
-    });
-    if (chaiMatch) return chaiMatch.name;
-  }
-
-  if (lower.indexOf('momo') !== -1) {
-    var momoMatch = MENU_ITEMS.find(function(m) {
-      return m.name.toLowerCase().indexOf('momo') !== -1 && Number(m.price) === price;
-    });
-    if (momoMatch) return momoMatch.name;
-  }
-
-  if (lower.indexOf('bun') !== -1) {
-    var bunMatch = MENU_ITEMS.find(function(m) {
-      return m.name.toLowerCase().indexOf('bun') !== -1 && Number(m.price) === price;
-    });
-    if (bunMatch) return bunMatch.name;
-  }
-
-  if (lower.indexOf('cigarette') !== -1 || lower.indexOf('cig') !== -1) {
-    var cigMatch = MENU_ITEMS.find(function(m) {
-      return m.name.toLowerCase().indexOf('cigarette') !== -1 && Number(m.price) === price;
-    });
-    if (cigMatch) return cigMatch.name;
-  }
-
-  if (lower.indexOf('pani') !== -1 || lower.indexOf('water') !== -1) {
-    var paniMatch = MENU_ITEMS.find(function(m) {
-      return m.name.toLowerCase() === 'pani' && Number(m.price) === price;
-    });
-    if (paniMatch) return paniMatch.name;
-    return 'Pani';
-  }
-
-  if (lower.indexOf('cookie') !== -1) {
-    var cookieMatch = MENU_ITEMS.find(function(m) {
-      return m.name.toLowerCase() === 'cookie' && Number(m.price) === price;
-    });
-    if (cookieMatch) return cookieMatch.name;
-    return 'Cookie';
+  var keywords = ['chai', 'momo', 'bun', 'cigarette', 'cig', 'pani', 'water', 'cookie'];
+  for (var i = 0; i < keywords.length; i++) {
+    var kw = keywords[i];
+    if (lower.indexOf(kw) !== -1) {
+      var searchKw = kw === 'cig' ? 'cigarette' : (kw === 'water' ? 'pani' : kw);
+      var match = MENU_ITEMS.find(function(m) {
+        return m.name.toLowerCase().indexOf(searchKw) !== -1 && Number(m.price) === price;
+      });
+      if (match) return match.name;
+    }
   }
 
   var nameOnly = MENU_ITEMS.find(function(m) {
     return m.name.toLowerCase() === lower;
   });
-  if (nameOnly) return nameOnly.name;
-
-  return name || 'Unknown Item';
+  return nameOnly ? nameOnly.name : (name || 'Unknown');
 }
 
 function getItemCategory(itemName) {
@@ -103,12 +69,8 @@ function getItemCategory(itemName) {
 app.use(express.json());
 
 mongoose.connect(MONGODB_URI)
-  .then(function() {
-    console.log('Connected to MongoDB');
-  })
-  .catch(function(err) {
-    console.error('MongoDB connection error:', err);
-  });
+  .then(function() { console.log('MongoDB Connected'); })
+  .catch(function(err) { console.error('MongoDB Error:', err); });
 
 const ledgerEntrySchema = new mongoose.Schema({
   items: [
@@ -132,6 +94,7 @@ const purchaseEntrySchema = new mongoose.Schema({
   rawName: { type: String, required: true },
   qty: { type: Number, required: true, default: 1 },
   amount: { type: Number, required: true },
+  payMode: { type: String, enum: ['CASH', 'ONLINE'], default: 'CASH' },
   note: { type: String, default: '' },
   dateStr: { type: String, required: true },
   createdAt: { type: Date, default: Date.now }
@@ -196,6 +159,10 @@ const TallyEntry = mongoose.model('TallyEntry', tallyEntrySchema);
 const RuqKarAccount = mongoose.model('RuqKarAccount', ruqKarAccountSchema);
 const InventoryStock = mongoose.model('InventoryStock', inventoryStockSchema);
 
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
 function getISTDateString(date) {
   var d = date || new Date();
   var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
@@ -236,7 +203,7 @@ function filterByTimePeriod(entries, fromTime, toTime) {
 
 function normalizePaymentMethod(rawMethod) {
   var m = String(rawMethod || '').trim().toUpperCase();
-  return m === 'ONLINE' ? 'ONLINE' : 'CASH';
+  return (m === 'ONLINE' || m === 'UPI') ? 'ONLINE' : 'CASH';
 }
 
 function normalizeRuqKarItems(rawItems) {
@@ -263,7 +230,7 @@ function normalizeRuqKarItems(rawItems) {
 
   return {
     items: formatted,
-    totalAmount: totalAmount,
+    totalAmount: round2(totalAmount),
     totalQty: totalQty
   };
 }
@@ -277,26 +244,18 @@ function resolveProductKeyAndMeta(rawProduct, rawPrice) {
   });
 
   if (matched) {
-    return {
-      productKey: matched.id,
-      productName: matched.name,
-      price: matched.price
-    };
+    return { productKey: matched.id, productName: matched.name, price: matched.price };
   }
 
   var resolvedName = resolveMenuItemName(name, price);
   var cleanPrice = !isNaN(price) && price > 0 ? price : 0;
   var key = resolvedName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + (cleanPrice > 0 ? ('-' + cleanPrice) : '');
-  return {
-    productKey: key,
-    productName: resolvedName,
-    price: cleanPrice
-  };
+  return { productKey: key, productName: resolvedName, price: cleanPrice };
 }
 
 async function addStockToInventory(rawProduct, qty, note, dateStr, rawPrice) {
   var addQty = Number(qty) || 0;
-  if (addQty <= 0) return null;
+  if (addQty === 0) return null;
   var meta = resolveProductKeyAndMeta(rawProduct, rawPrice);
   var dStr = dateStr || getISTDateString();
 
@@ -308,7 +267,7 @@ async function addStockToInventory(rawProduct, qty, note, dateStr, rawPrice) {
   }
 
   if (existing) {
-    existing.stockQty = Number(existing.stockQty || 0) + addQty;
+    existing.stockQty = Math.max(0, Number(existing.stockQty || 0) + addQty);
     if (meta.price > 0) existing.price = meta.price;
     if (note) existing.note = note;
     existing.dateStr = dStr;
@@ -316,6 +275,8 @@ async function addStockToInventory(rawProduct, qty, note, dateStr, rawPrice) {
     await existing.save();
     return existing;
   }
+
+  if (addQty < 0) return null;
 
   var created = new InventoryStock({
     productKey: meta.productKey,
@@ -353,15 +314,69 @@ async function deductSoldItemsFromInventory(soldItems) {
 function calcGrowth(currentVal, prevVal) {
   if (prevVal === 0) {
     if (currentVal === 0) return { pct: 0, label: '0.0%', status: 'Flat' };
-    return { pct: null, label: 'N/A (₹0 prev)', status: 'New' };
+    return { pct: null, label: 'NEW', status: 'New' };
   }
   var pct = ((currentVal - prevVal) / prevVal) * 100;
   var sign = pct > 0 ? '+' : '';
-  var status = pct > 0 ? 'Up' : (pct < 0 ? 'Down' : 'Flat');
   return {
     pct: Number(pct.toFixed(1)),
     label: sign + pct.toFixed(1) + '%',
-    status: status
+    status: pct > 0 ? 'Up' : (pct < 0 ? 'Down' : 'Flat')
+  };
+}
+
+function computeReconciliation(salesEntries, purchaseEntries, expenseEntries, tallyDoc) {
+  var cashSales = 0;
+  var upiSales = 0;
+  (salesEntries || []).forEach(function(s) {
+    var amt = Number(s.totalAmount || 0);
+    if (normalizePaymentMethod(s.paymentMethod) === 'ONLINE') upiSales += amt;
+    else cashSales += amt;
+  });
+
+  var cashPurchases = 0;
+  var upiPurchases = 0;
+  (purchaseEntries || []).forEach(function(p) {
+    var amt = Number(p.amount || 0);
+    if (normalizePaymentMethod(p.payMode) === 'ONLINE') upiPurchases += amt;
+    else cashPurchases += amt;
+  });
+
+  var cashExpenses = 0;
+  var upiExpenses = 0;
+  (expenseEntries || []).forEach(function(ex) {
+    var amt = Number(ex.amount || 0);
+    if (normalizePaymentMethod(ex.payMode) === 'ONLINE') upiExpenses += amt;
+    else cashExpenses += amt;
+  });
+
+  var openingCash = Number((tallyDoc && tallyDoc.openingCash) || 0);
+  var cashCounted = Number((tallyDoc && tallyDoc.cashCounted) || 0);
+  var upiReceived = Number((tallyDoc && tallyDoc.upiReceived) || 0);
+
+  var expectedMeraGalla = round2(openingCash + cashSales - cashExpenses - cashPurchases);
+  var expectedUpi = round2(upiSales - upiExpenses - upiPurchases);
+  var cashDiff = round2(cashCounted - expectedMeraGalla);
+  var upiDiff = round2(upiReceived - expectedUpi);
+  var totalDiff = round2(cashDiff + upiDiff);
+
+  return {
+    openingCash: round2(openingCash),
+    cashSales: round2(cashSales),
+    upiSales: round2(upiSales),
+    totalSales: round2(cashSales + upiSales),
+    cashPurchases: round2(cashPurchases),
+    upiPurchases: round2(upiPurchases),
+    cashExpenses: round2(cashExpenses),
+    upiExpenses: round2(upiExpenses),
+    expectedMeraGalla: expectedMeraGalla,
+    expectedUpi: expectedUpi,
+    cashCounted: round2(cashCounted),
+    upiReceived: round2(upiReceived),
+    cashDiff: cashDiff,
+    upiDiff: upiDiff,
+    totalDiff: totalDiff,
+    isMatched: Math.abs(cashDiff) < 0.01 && Math.abs(upiDiff) < 0.01
   };
 }
 
@@ -376,17 +391,20 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, expenseEntri
   var prevMonthStart = shiftDateStr(anchorDateStr, -59);
   var prevMonthEnd = shiftDateStr(anchorDateStr, -30);
 
-  var curDayRev = 0;
-  var prevSameDayRev = 0;
-  var curWeekRev = 0;
-  var prevWeekRev = 0;
-  var curMonthRev = 0;
-  var prevMonthRev = 0;
+  var curDayRev = 0, prevSameDayRev = 0;
+  var curWeekRev = 0, prevWeekRev = 0;
+  var curMonthRev = 0, prevMonthRev = 0;
+  var curDayCash = 0, curDayUpi = 0;
 
   filteredSales.forEach(function(e) {
     var d = e.dateStr;
     var amt = Number(e.totalAmount || 0);
-    if (d === anchorDateStr) curDayRev += amt;
+    var isOnline = normalizePaymentMethod(e.paymentMethod) === 'ONLINE';
+    if (d === anchorDateStr) {
+      curDayRev += amt;
+      if (isOnline) curDayUpi += amt;
+      else curDayCash += amt;
+    }
     if (d === sameDayPrevStr) prevSameDayRev += amt;
     if (d >= monSunWeek.start && d <= monSunWeek.end) curWeekRev += amt;
     if (d >= prevMonSunStart && d <= prevMonSunEnd) prevWeekRev += amt;
@@ -394,10 +412,7 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, expenseEntri
     if (d >= prevMonthStart && d <= prevMonthEnd) prevMonthRev += amt;
   });
 
-  var curDayPur = 0;
-  var curWeekPur = 0;
-  var curMonthPur = 0;
-
+  var curDayPur = 0, curWeekPur = 0, curMonthPur = 0;
   (purchaseEntries || []).forEach(function(p) {
     var d = p.dateStr;
     var amt = Number(p.amount || 0);
@@ -406,12 +421,9 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, expenseEntri
     if (d >= curMonthStart && d <= anchorDateStr) curMonthPur += amt;
   });
 
-  var curDayPersExp = 0;
-  var curDayOperExp = 0;
-  var curWeekPersExp = 0;
-  var curWeekOperExp = 0;
-  var curMonthPersExp = 0;
-  var curMonthOperExp = 0;
+  var curDayPersExp = 0, curDayOperExp = 0;
+  var curWeekPersExp = 0, curWeekOperExp = 0;
+  var curMonthPersExp = 0, curMonthOperExp = 0;
 
   (expenseEntries || []).forEach(function(ex) {
     var d = ex.dateStr;
@@ -441,44 +453,48 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, expenseEntri
     sameDayLastWeek: calcGrowth(curDayRev, prevSameDayRev),
     lastWeek: calcGrowth(curWeekRev, prevWeekRev),
     lastMonth: calcGrowth(curMonthRev, prevMonthRev),
+    channels: {
+      dailyCash: round2(curDayCash),
+      dailyUpi: round2(curDayUpi)
+    },
     profit: {
       daily: {
-        sales: curDayRev,
-        purchases: curDayPur,
-        personalExpenses: curDayPersExp,
-        operationalExpenses: curDayOperExp,
-        totalExpenses: curDayExpTotal,
-        netProfit: curDayRev - curDayPur - curDayExpTotal
+        sales: round2(curDayRev),
+        purchases: round2(curDayPur),
+        personalExpenses: round2(curDayPersExp),
+        operationalExpenses: round2(curDayOperExp),
+        totalExpenses: round2(curDayExpTotal),
+        netProfit: round2(curDayRev - curDayPur - curDayExpTotal)
       },
       weekly: {
         start: monSunWeek.start,
         end: monSunWeek.end,
-        sales: curWeekRev,
-        purchases: curWeekPur,
-        personalExpenses: curWeekPersExp,
-        operationalExpenses: curWeekOperExp,
-        totalExpenses: curWeekExpTotal,
-        netProfit: curWeekRev - curWeekPur - curWeekExpTotal
+        sales: round2(curWeekRev),
+        purchases: round2(curWeekPur),
+        personalExpenses: round2(curWeekPersExp),
+        operationalExpenses: round2(curWeekOperExp),
+        totalExpenses: round2(curWeekExpTotal),
+        netProfit: round2(curWeekRev - curWeekPur - curWeekExpTotal)
       },
       monthly: {
-        sales: curMonthRev,
-        purchases: curMonthPur,
-        personalExpenses: curMonthPersExp,
-        operationalExpenses: curMonthOperExp,
-        totalExpenses: curMonthExpTotal,
-        netProfit: curMonthRev - curMonthPur - curMonthExpTotal
+        sales: round2(curMonthRev),
+        purchases: round2(curMonthPur),
+        personalExpenses: round2(curMonthPersExp),
+        operationalExpenses: round2(curMonthOperExp),
+        totalExpenses: round2(curMonthExpTotal),
+        netProfit: round2(curMonthRev - curMonthPur - curMonthExpTotal)
       }
     }
   };
 }
 
+// --- INVENTORY ROUTES ---
 app.get('/api/inventory', async function(req, res) {
   try {
     var items = await InventoryStock.find({}).sort({ updatedAt: -1 }).limit(500).lean();
     res.json({ inventory: items });
   } catch (err) {
-    console.error('Inventory fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch inventory' });
+    res.status(500).json({ error: 'Inventory fetch failed' });
   }
 });
 
@@ -491,14 +507,13 @@ app.post('/api/inventory', async function(req, res) {
     var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
 
     if (!rawProduct || isNaN(qty) || qty <= 0) {
-      return res.status(400).json({ error: 'Product and positive quantity are required' });
+      return res.status(400).json({ error: 'Invalid product or qty' });
     }
 
     var savedItem = await addStockToInventory(rawProduct, qty, note, dateStr, body.price);
     res.status(201).json({ success: true, item: savedItem });
   } catch (err) {
-    console.error('Inventory add error:', err);
-    res.status(500).json({ error: 'Failed to add stock to inventory' });
+    res.status(500).json({ error: 'Stock add failed' });
   }
 });
 
@@ -506,21 +521,14 @@ app.patch('/api/inventory/:id', async function(req, res) {
   try {
     var body = req.body || {};
     var item = await InventoryStock.findById(req.params.id);
-    if (!item) {
-      return res.status(404).json({ error: 'Inventory item not found' });
-    }
-    if (body.stockQty !== undefined) {
-      item.stockQty = Math.max(0, Number(body.stockQty) || 0);
-    }
-    if (body.note !== undefined) {
-      item.note = String(body.note || '').trim();
-    }
+    if (!item) return res.status(404).json({ error: 'Not found' });
+    if (body.stockQty !== undefined) item.stockQty = Math.max(0, Number(body.stockQty) || 0);
+    if (body.note !== undefined) item.note = String(body.note || '').trim();
     item.updatedAt = new Date();
     await item.save();
     res.json({ success: true, item: item });
   } catch (err) {
-    console.error('Inventory update error:', err);
-    res.status(500).json({ error: 'Failed to update inventory' });
+    res.status(500).json({ error: 'Stock update failed' });
   }
 });
 
@@ -529,25 +537,20 @@ app.delete('/api/inventory/:id', async function(req, res) {
     await InventoryStock.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    console.error('Inventory delete error:', err);
-    res.status(500).json({ error: 'Failed to delete inventory item' });
+    res.status(500).json({ error: 'Stock delete failed' });
   }
 });
 
+// --- EXPENSE ROUTES ---
 app.get('/api/expenses', async function(req, res) {
   try {
     var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date).slice(0, 10);
-    }
-    if (req.query.type) {
-      filter.expenseType = String(req.query.type).toUpperCase();
-    }
+    if (req.query.date) filter.dateStr = String(req.query.date).slice(0, 10);
+    if (req.query.type) filter.expenseType = String(req.query.type).toUpperCase();
     var expenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
     res.json({ expenses: expenses });
   } catch (err) {
-    console.error('Expense fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch expenses' });
+    res.status(500).json({ error: 'Expense fetch failed' });
   }
 });
 
@@ -561,17 +564,14 @@ app.post('/api/expenses', async function(req, res) {
     var note = String(body.note || '').trim();
     var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
 
-    if (expenseType !== 'PERSONAL' && expenseType !== 'OPERATIONAL') {
-      return res.status(400).json({ error: 'Expense type must be PERSONAL or OPERATIONAL' });
-    }
-    if (!title || isNaN(amount) || amount <= 0) {
-      return res.status(400).json({ error: 'Expense description and positive amount are required' });
+    if ((expenseType !== 'PERSONAL' && expenseType !== 'OPERATIONAL') || !title || isNaN(amount) || amount <= 0) {
+      return res.status(400).json({ error: 'Invalid expense fields' });
     }
 
     var created = new ExpenseEntry({
       expenseType: expenseType,
       title: title,
-      amount: Math.round(amount * 100) / 100,
+      amount: round2(amount),
       payMode: payMode,
       note: note,
       dateStr: dateStr
@@ -579,8 +579,7 @@ app.post('/api/expenses', async function(req, res) {
     await created.save();
     res.status(201).json({ success: true, expense: created });
   } catch (err) {
-    console.error('Expense create error:', err);
-    res.status(500).json({ error: 'Failed to save expense' });
+    res.status(500).json({ error: 'Expense save failed' });
   }
 });
 
@@ -589,17 +588,17 @@ app.delete('/api/expenses/:id', async function(req, res) {
     await ExpenseEntry.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    console.error('Expense delete error:', err);
-    res.status(500).json({ error: 'Failed to delete expense' });
+    res.status(500).json({ error: 'Expense delete failed' });
   }
 });
 
+// --- LEDGER ROUTES ---
 app.post('/api/ledger', async function(req, res) {
   try {
     var items = req.body && req.body.items;
     var paymentMethod = normalizePaymentMethod(req.body && req.body.paymentMethod);
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'Cart is empty' });
+      return res.status(400).json({ error: 'Cart empty' });
     }
 
     var totalAmount = 0;
@@ -608,8 +607,7 @@ app.post('/api/ledger', async function(req, res) {
       var price = Number(item.price) || 0;
       var qty = Number(item.qty) || 0;
       var gross = price * qty;
-      var rawMarkdown = Number(item.markdown) || 0;
-      var markdown = Math.max(0, Math.min(gross, rawMarkdown));
+      var markdown = Math.max(0, Math.min(gross, Number(item.markdown) || 0));
       var subtotal = Math.max(0, gross - markdown);
       totalAmount += subtotal;
       totalQty += qty;
@@ -625,7 +623,7 @@ app.post('/api/ledger', async function(req, res) {
     var entry = new LedgerEntry({
       items: formattedItems,
       paymentMethod: paymentMethod,
-      totalAmount: totalAmount,
+      totalAmount: round2(totalAmount),
       totalQty: totalQty,
       dateStr: getISTDateString()
     });
@@ -634,17 +632,14 @@ app.post('/api/ledger', async function(req, res) {
     await deductSoldItemsFromInventory(items);
     res.status(201).json({ success: true, entry: entry });
   } catch (err) {
-    console.error('Save error:', err);
-    res.status(500).json({ error: 'Failed to save ledger entry' });
+    res.status(500).json({ error: 'Ledger save failed' });
   }
 });
 
 app.get('/api/ledger', async function(req, res) {
   try {
     var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date);
-    }
+    if (req.query.date) filter.dateStr = String(req.query.date);
     var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime).map(function(entry) {
       return Object.assign({}, entry, {
@@ -659,11 +654,11 @@ app.get('/api/ledger', async function(req, res) {
     });
     res.json({ entries: entries });
   } catch (err) {
-    console.error('Fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch ledger' });
+    res.status(500).json({ error: 'Ledger fetch failed' });
   }
 });
 
+// --- PURCHASE ROUTES ---
 app.post('/api/purchases', async function(req, res) {
   try {
     var body = req.body || {};
@@ -671,11 +666,12 @@ app.post('/api/purchases', async function(req, res) {
     var qty = Number(body.qty);
     if (isNaN(qty) || qty <= 0) qty = 1;
     var amount = Number(body.amount);
+    var payMode = normalizePaymentMethod(body.payMode);
     var note = String(body.note || '').trim();
     var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
 
     if (!rawProduct || isNaN(amount) || amount <= 0) {
-      return res.status(400).json({ error: 'Product and positive amount are required' });
+      return res.status(400).json({ error: 'Invalid purchase fields' });
     }
 
     var meta = resolveProductKeyAndMeta(rawProduct, body.price);
@@ -685,7 +681,8 @@ app.post('/api/purchases', async function(req, res) {
       productKey: meta.productKey,
       rawName: displayLabel,
       qty: qty,
-      amount: Math.round(amount * 100) / 100,
+      amount: round2(amount),
+      payMode: payMode,
       note: note,
       dateStr: dateStr
     });
@@ -695,43 +692,46 @@ app.post('/api/purchases', async function(req, res) {
 
     res.status(201).json({ success: true, purchase: purchase, inventoryItem: updatedInventory });
   } catch (err) {
-    console.error('Purchase save error:', err);
-    res.status(500).json({ error: 'Failed to save purchase entry' });
+    res.status(500).json({ error: 'Purchase save failed' });
   }
 });
 
 app.get('/api/purchases', async function(req, res) {
   try {
     var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date);
-    }
+    if (req.query.date) filter.dateStr = String(req.query.date);
     var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
     res.json({ purchases: purchases });
   } catch (err) {
-    console.error('Purchase fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch purchases' });
+    res.status(500).json({ error: 'Purchase fetch failed' });
   }
 });
 
 app.delete('/api/purchases/:id', async function(req, res) {
   try {
+    var existing = await PurchaseEntry.findById(req.params.id);
+    if (existing && existing.productKey && existing.qty > 0) {
+      await addStockToInventory(existing.productKey, -Number(existing.qty), '', existing.dateStr);
+    }
     await PurchaseEntry.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    console.error('Purchase delete error:', err);
-    res.status(500).json({ error: 'Failed to delete purchase entry' });
+    res.status(500).json({ error: 'Purchase delete failed' });
   }
 });
 
+// --- TALLY & RECONCILIATION ROUTES ---
 app.get('/api/tally', async function(req, res) {
   try {
     var dateStr = req.query.date ? String(req.query.date).slice(0, 10) : getISTDateString();
     var tally = await TallyEntry.findOne({ dateStr: dateStr }).lean();
-    res.json({ tally: tally || null });
+    var sales = await LedgerEntry.find({ dateStr: dateStr }).lean();
+    var purchases = await PurchaseEntry.find({ dateStr: dateStr }).lean();
+    var expenses = await ExpenseEntry.find({ dateStr: dateStr }).lean();
+    var recon = computeReconciliation(sales, purchases, expenses, tally);
+    res.json({ tally: tally || null, reconciliation: recon });
   } catch (err) {
-    console.error('Tally fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch tally' });
+    res.status(500).json({ error: 'Tally fetch failed' });
   }
 });
 
@@ -739,9 +739,9 @@ app.post('/api/tally', async function(req, res) {
   try {
     var body = req.body || {};
     var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : getISTDateString();
-    var openingCash = Math.round((Number(body.openingCash) || 0) * 100) / 100;
-    var cashCounted = Math.round((Number(body.cashCounted) || 0) * 100) / 100;
-    var upiReceived = Math.round((Number(body.upiReceived) || 0) * 100) / 100;
+    var openingCash = round2(body.openingCash);
+    var cashCounted = round2(body.cashCounted);
+    var upiReceived = round2(body.upiReceived);
     var note = String(body.note || '').trim();
 
     var updated = await TallyEntry.findOneAndUpdate(
@@ -759,24 +759,26 @@ app.post('/api/tally', async function(req, res) {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     ).lean();
 
-    res.json({ success: true, tally: updated });
+    var sales = await LedgerEntry.find({ dateStr: dateStr }).lean();
+    var purchases = await PurchaseEntry.find({ dateStr: dateStr }).lean();
+    var expenses = await ExpenseEntry.find({ dateStr: dateStr }).lean();
+    var recon = computeReconciliation(sales, purchases, expenses, updated);
+
+    res.json({ success: true, tally: updated, reconciliation: recon });
   } catch (err) {
-    console.error('Tally save error:', err);
-    res.status(500).json({ error: 'Failed to save tally' });
+    res.status(500).json({ error: 'Tally save failed' });
   }
 });
 
+// --- RUQ_KAR (CREDIT TAB) ROUTES ---
 app.get('/api/ruq-kar', async function(req, res) {
   try {
     var filter = {};
-    if (req.query.status) {
-      filter.status = String(req.query.status).toUpperCase();
-    }
+    if (req.query.status) filter.status = String(req.query.status).toUpperCase();
     var accounts = await RuqKarAccount.find(filter).sort({ updatedAt: -1 }).limit(500).lean();
     res.json({ accounts: accounts });
   } catch (err) {
-    console.error('Ruq_Kar fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch Ruq_Kar accounts' });
+    res.status(500).json({ error: 'Ruq_Kar fetch failed' });
   }
 });
 
@@ -785,9 +787,7 @@ app.post('/api/ruq-kar', async function(req, res) {
     var body = req.body || {};
     var customerName = String(body.customerName || '').trim();
     var phone = String(body.phone || '').trim();
-    if (!customerName) {
-      return res.status(400).json({ error: 'Customer name is required' });
-    }
+    if (!customerName) return res.status(400).json({ error: 'Name required' });
 
     var existing = await RuqKarAccount.findOne({
       customerName: new RegExp('^' + customerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'),
@@ -813,24 +813,19 @@ app.post('/api/ruq-kar', async function(req, res) {
     await created.save();
     res.status(201).json({ success: true, account: created });
   } catch (err) {
-    console.error('Ruq_Kar create error:', err);
-    res.status(500).json({ error: 'Failed to create Ruq_Kar customer' });
+    res.status(500).json({ error: 'Ruq_Kar create failed' });
   }
 });
 
 app.post('/api/ruq-kar/:id/items', async function(req, res) {
   try {
     var account = await RuqKarAccount.findById(req.params.id);
-    if (!account) {
-      return res.status(404).json({ error: 'Customer account not found' });
-    }
-    if (account.status === 'SETTLED') {
-      return res.status(400).json({ error: 'Account is already settled' });
-    }
+    if (!account) return res.status(404).json({ error: 'Not found' });
+    if (account.status === 'SETTLED') return res.status(400).json({ error: 'Already settled' });
 
     var incomingItems = (req.body && req.body.items) || [];
     if (!Array.isArray(incomingItems) || incomingItems.length === 0) {
-      return res.status(400).json({ error: 'No items provided' });
+      return res.status(400).json({ error: 'No items' });
     }
 
     var merged = account.items.map(function(i) {
@@ -886,17 +881,14 @@ app.post('/api/ruq-kar/:id/items', async function(req, res) {
 
     res.json({ success: true, account: account });
   } catch (err) {
-    console.error('Ruq_Kar add item error:', err);
-    res.status(500).json({ error: 'Failed to add items to Ruq_Kar' });
+    res.status(500).json({ error: 'Ruq_Kar add failed' });
   }
 });
 
 app.patch('/api/ruq-kar/:id/items', async function(req, res) {
   try {
     var account = await RuqKarAccount.findById(req.params.id);
-    if (!account) {
-      return res.status(404).json({ error: 'Customer account not found' });
-    }
+    if (!account) return res.status(404).json({ error: 'Not found' });
     var norm = normalizeRuqKarItems((req.body && req.body.items) || []);
     account.items = norm.items;
     account.totalAmount = norm.totalAmount;
@@ -905,21 +897,18 @@ app.patch('/api/ruq-kar/:id/items', async function(req, res) {
     await account.save();
     res.json({ success: true, account: account });
   } catch (err) {
-    console.error('Ruq_Kar update items error:', err);
-    res.status(500).json({ error: 'Failed to update Ruq_Kar items' });
+    res.status(500).json({ error: 'Ruq_Kar update failed' });
   }
 });
 
 app.post('/api/ruq-kar/:id/settle', async function(req, res) {
   try {
     var account = await RuqKarAccount.findById(req.params.id);
-    if (!account) {
-      return res.status(404).json({ error: 'Customer account not found' });
-    }
+    if (!account) return res.status(404).json({ error: 'Not found' });
 
     var norm = normalizeRuqKarItems(account.items);
     if (norm.items.length === 0 || norm.totalQty <= 0) {
-      return res.status(400).json({ error: 'No pending items to settle' });
+      return res.status(400).json({ error: 'Nothing to settle' });
     }
 
     var paymentMethod = normalizePaymentMethod(req.body && req.body.paymentMethod);
@@ -951,8 +940,7 @@ app.post('/api/ruq-kar/:id/settle', async function(req, res) {
 
     res.json({ success: true, ledgerEntry: ledgerEntry, account: account });
   } catch (err) {
-    console.error('Ruq_Kar settle error:', err);
-    res.status(500).json({ error: 'Failed to settle Ruq_Kar account into ledger' });
+    res.status(500).json({ error: 'Ruq_Kar settle failed' });
   }
 });
 
@@ -961,25 +949,19 @@ app.delete('/api/ruq-kar/:id', async function(req, res) {
     await RuqKarAccount.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    console.error('Ruq_Kar delete error:', err);
-    res.status(500).json({ error: 'Failed to delete Ruq_Kar account' });
+    res.status(500).json({ error: 'Ruq_Kar delete failed' });
   }
 });
 
+// --- GROWTH & PROFIT ROUTES ---
 app.get('/api/ledger/growth', async function(req, res) {
   try {
     var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
     var min30 = shiftDateStr(anchorDate, -29);
-    var salesEntries = await LedgerEntry.find({
-      dateStr: { $gte: minDate, $lte: anchorDate }
-    }).lean();
-    var purchaseEntries = await PurchaseEntry.find({
-      dateStr: { $gte: min30, $lte: anchorDate }
-    }).lean();
-    var expenseEntries = await ExpenseEntry.find({
-      dateStr: { $gte: min30, $lte: anchorDate }
-    }).lean();
+    var salesEntries = await LedgerEntry.find({ dateStr: { $gte: minDate, $lte: anchorDate } }).lean();
+    var purchaseEntries = await PurchaseEntry.find({ dateStr: { $gte: min30, $lte: anchorDate } }).lean();
+    var expenseEntries = await ExpenseEntry.find({ dateStr: { $gte: min30, $lte: anchorDate } }).lean();
 
     var analytics = computeAnalyticsFromEntries(
       salesEntries,
@@ -991,8 +973,7 @@ app.get('/api/ledger/growth', async function(req, res) {
     );
     res.json(analytics);
   } catch (err) {
-    console.error('Growth error:', err);
-    res.status(500).json({ error: 'Failed to compute growth and profit' });
+    res.status(500).json({ error: 'Analytics failed' });
   }
 });
 
@@ -1001,17 +982,16 @@ app.delete('/api/ledger/:id', async function(req, res) {
     await LedgerEntry.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    console.error('Delete error:', err);
-    res.status(500).json({ error: 'Failed to delete entry' });
+    res.status(500).json({ error: 'Delete failed' });
   }
 });
 
+// --- VISUAL EXCEL EXPORT ---
 app.get('/api/ledger/export', async function(req, res) {
   try {
     var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date);
-    }
+    if (req.query.date) filter.dateStr = String(req.query.date);
+
     var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
 
@@ -1019,17 +999,14 @@ app.get('/api/ledger/export', async function(req, res) {
     var filteredExpenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
 
     var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
+    var tallyDoc = await TallyEntry.findOne({ dateStr: anchorDate }).lean();
+    var recon = computeReconciliation(entries, purchases, filteredExpenses, tallyDoc);
+
     var minDate = shiftDateStr(anchorDate, -59);
     var min30 = shiftDateStr(anchorDate, -29);
-    var growthSales = await LedgerEntry.find({
-      dateStr: { $gte: minDate, $lte: anchorDate }
-    }).lean();
-    var growthPurchases = await PurchaseEntry.find({
-      dateStr: { $gte: min30, $lte: anchorDate }
-    }).lean();
-    var growthExpenses = await ExpenseEntry.find({
-      dateStr: { $gte: min30, $lte: anchorDate }
-    }).lean();
+    var growthSales = await LedgerEntry.find({ dateStr: { $gte: minDate, $lte: anchorDate } }).lean();
+    var growthPurchases = await PurchaseEntry.find({ dateStr: { $gte: min30, $lte: anchorDate } }).lean();
+    var growthExpenses = await ExpenseEntry.find({ dateStr: { $gte: min30, $lte: anchorDate } }).lean();
 
     var analytics = computeAnalyticsFromEntries(
       growthSales,
@@ -1070,17 +1047,14 @@ app.get('/api/ledger/export', async function(req, res) {
         if (!categoryMap[cat]) {
           categoryMap[cat] = { category: cat, itemsSet: {}, qty: 0, markdown: 0, revenue: 0 };
         }
-        categoryMap[cat].itemsSet[exactName + ' ₹' + priceNum] = true;
+        categoryMap[cat].itemsSet[exactName] = true;
         categoryMap[cat].qty += qtyNum;
         categoryMap[cat].markdown += mdNum;
         categoryMap[cat].revenue += subNum;
       });
     });
 
-    var totalPurchaseCost = purchases.reduce(function(acc, p) {
-      return acc + Number(p.amount || 0);
-    }, 0);
-
+    var totalPurchaseCost = purchases.reduce(function(acc, p) { return acc + Number(p.amount || 0); }, 0);
     var filteredPersonalExp = 0;
     var filteredOperationalExp = 0;
     filteredExpenses.forEach(function(ex) {
@@ -1088,106 +1062,116 @@ app.get('/api/ledger/export', async function(req, res) {
       if (String(ex.expenseType || '').toUpperCase() === 'PERSONAL') filteredPersonalExp += amt;
       else filteredOperationalExp += amt;
     });
-    var filteredTotalExp = filteredPersonalExp + filteredOperationalExp;
-    var periodProfit = totalRevenue - totalPurchaseCost - filteredTotalExp;
-
-    var abv = totalBills > 0 ? Number((totalRevenue / totalBills).toFixed(2)) : 0;
-    var upt = totalBills > 0 ? Number((totalQty / totalBills).toFixed(2)) : 0;
+    var periodProfit = round2(totalRevenue - totalPurchaseCost - filteredPersonalExp - filteredOperationalExp);
+    var abv = totalBills > 0 ? round2(totalRevenue / totalBills) : 0;
+    var upt = totalBills > 0 ? round2(totalQty / totalBills) : 0;
 
     var workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Daily Sales Ledger';
+    workbook.creator = 'Cafe POS & Ledger';
     workbook.created = new Date();
 
-    var summarySheet = workbook.addWorksheet('KPIs & Summary', {
-      views: [{ state: 'frozen', ySplit: 1 }]
+    // TAB 1: DASHBOARD & RECONCILIATION
+    var summarySheet = workbook.addWorksheet('Dashboard', {
+      views: [{ showGridLines: true, state: 'frozen', ySplit: 2 }]
     });
 
     summarySheet.columns = [
-      { width: 32 },
-      { width: 20 },
-      { width: 42 },
-      { width: 22 }
+      { width: 28 },
+      { width: 18 },
+      { width: 18 },
+      { width: 18 },
+      { width: 18 }
     ];
 
-    var titleRow = summarySheet.addRow(['DAILY SALES LEDGER - KPI, ACTUAL PROFIT & ITEM REPORT']);
-    summarySheet.mergeCells('A1:D1');
-    titleRow.height = 32;
-    titleRow.getCell(1).font = { bold: true, size: 15, color: { argb: 'FFFFFFFF' } };
-    titleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    var titleRow = summarySheet.addRow(['CAFE ACCOUNTANCY & TALLY DASHBOARD']);
+    summarySheet.mergeCells('A1:E1');
+    titleRow.height = 30;
+    titleRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+    titleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
     titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
 
-    var filterLabel = 'Date: ' + (req.query.date || 'All Dates') +
-      ' | Time: ' + (req.query.fromTime || '00:00') + ' to ' + (req.query.toTime || '23:59');
-    var subRow = summarySheet.addRow([filterLabel]);
-    summarySheet.mergeCells('A2:D2');
-    subRow.height = 22;
-    subRow.getCell(1).font = { italic: true, size: 10.5, color: { argb: 'FFE2E8F0' } };
-    subRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
+    var subRow = summarySheet.addRow([(req.query.date || 'ALL DATES') + '  |  ' + (req.query.fromTime || '00:00') + ' - ' + (req.query.toTime || '23:59')]);
+    summarySheet.mergeCells('A2:E2');
+    subRow.height = 20;
+    subRow.getCell(1).font = { bold: true, size: 10, color: { argb: 'FF334155' } };
+    subRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
     subRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+
+    summarySheet.addRow([]).height = 8;
+
+    // CASH & UPI RECONCILIATION MATRIX
+    var reconHead = summarySheet.addRow(['CHANNEL RECONCILIATION', 'EXPECTED (₹)', 'ACTUAL (₹)', 'DIFF (₹)', 'STATUS']);
+    reconHead.height = 24;
+    reconHead.eachCell(function(cell) {
+      cell.font = { bold: true, size: 10.5, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+    });
+
+    var reconRows = [
+      ['MeraGalla (Cash Drawer)', recon.expectedMeraGalla, recon.cashCounted, recon.cashDiff, Math.abs(recon.cashDiff) < 0.01 ? 'MATCHED' : 'MISMATCH'],
+      ['UPI (Online Account)', recon.expectedUpi, recon.upiReceived, recon.upiDiff, Math.abs(recon.upiDiff) < 0.01 ? 'MATCHED' : 'MISMATCH'],
+      ['TOTAL LIQUIDITY', round2(recon.expectedMeraGalla + recon.expectedUpi), round2(recon.cashCounted + recon.upiReceived), recon.totalDiff, recon.isMatched ? 'PERFECT' : 'CHECK']
+    ];
+
+    reconRows.forEach(function(r, idx) {
+      var row = summarySheet.addRow(r);
+      row.height = 23;
+      var isTotal = idx === 2;
+      row.eachCell(function(cell, colNumber) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isTotal ? 'FFFEF3C7' : 'FFF8FAFC' } };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
+        cell.alignment = { vertical: 'middle', horizontal: colNumber === 1 ? 'left' : 'center' };
+        var color = 'FF0F172A';
+        if (colNumber === 4 || colNumber === 5) {
+          color = Math.abs(Number(r[3])) < 0.01 ? 'FF059669' : 'FFDC2626';
+        }
+        cell.font = { bold: isTotal || colNumber >= 4, size: 11, color: { argb: color } };
+      });
+    });
 
     summarySheet.addRow([]).height = 10;
 
-    var kpiHeader = summarySheet.addRow(['KPI Metric', 'Value', 'Notes', 'Target / Status']);
+    // COMPACT KPI TABLE
+    var kpiHeader = summarySheet.addRow(['METRIC', 'CASH (₹)', 'UPI (₹)', 'TOTAL (₹)', 'STATUS']);
     kpiHeader.height = 24;
     kpiHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FF000000' } };
+      cell.font = { bold: true, size: 10.5, color: { argb: 'FF000000' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
       cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
     });
 
     var kpiRows = [
-      ['Total Bills (Entries)', totalBills, 'Completed transactions', 'Active'],
-      ['Total Items Sold (Units)', totalQty, 'Sum of all quantities', 'Volume'],
-      ['Total Markdown (₹)', totalMarkdown, 'Manual item discounts', 'Discount'],
-      ['Total Revenue (₹)', totalRevenue, 'Net sales after markdown', 'INR'],
-      ['Total Raw Purchases (₹)', totalPurchaseCost, 'Raw materials & stock purchases', 'Cost'],
-      ['Personal Expenses (₹)', filteredPersonalExp, 'Owner / personal expenses from Tally', 'Expense'],
-      ['Operational Expenses (₹)', filteredOperationalExp, 'Rent, gas, electricity & daily ops', 'Expense'],
-      ['Filtered Actual Net Profit (₹)', periodProfit, 'Sales - Purchases - Personal - Operational', periodProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Daily Actual Profit (₹)', analytics.profit.daily.netProfit, anchorDate + ': Sales ₹' + analytics.profit.daily.sales + ' - Pur ₹' + analytics.profit.daily.purchases + ' - Exp ₹' + analytics.profit.daily.totalExpenses, analytics.profit.daily.netProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Weekly Actual Profit - Mon-Sun (₹)', analytics.profit.weekly.netProfit, 'Mon-Sun (' + analytics.profit.weekly.start + ' to ' + analytics.profit.weekly.end + '): Sales ₹' + analytics.profit.weekly.sales + ' - Pur ₹' + analytics.profit.weekly.purchases + ' - Exp ₹' + analytics.profit.weekly.totalExpenses, analytics.profit.weekly.netProfit >= 0 ? 'Profit' : 'Loss'],
-      ['Monthly Actual Profit - 30d (₹)', analytics.profit.monthly.netProfit, '30d Sales ₹' + analytics.profit.monthly.sales + ' - Pur ₹' + analytics.profit.monthly.purchases + ' - Exp ₹' + analytics.profit.monthly.totalExpenses, analytics.profit.monthly.netProfit >= 0 ? 'Profit' : 'Loss'],
-      ['ABV (Avg Bill Value ₹)', abv, 'Revenue / Bills', 'Higher is better'],
-      ['UPT (Units Per Transaction)', upt, 'Items Sold / Bills', 'Cross-sell metric'],
-      ['Growth vs Same Day Last Week', analytics.sameDayLastWeek.label, anchorDate + ' vs 7 days ago', analytics.sameDayLastWeek.status],
-      ['Growth vs Last Week (Mon-Sun)', analytics.lastWeek.label, 'Current Mon-Sun vs prior Mon-Sun', analytics.lastWeek.status],
-      ['Growth vs Last Month (30-Day)', analytics.lastMonth.label, 'Last 30d vs prior 30d', analytics.lastMonth.status]
+      ['Opening Cash', recon.openingCash, 0, recon.openingCash, 'OPENING'],
+      ['Gross Sales', recon.cashSales, recon.upiSales, totalRevenue, totalBills + ' BILLS'],
+      ['Raw Purchases', recon.cashPurchases, recon.upiPurchases, totalPurchaseCost, 'STOCK'],
+      ['Expenses (Pers + Oper)', recon.cashExpenses, recon.upiExpenses, round2(filteredPersonalExp + filteredOperationalExp), 'OUTFLOW'],
+      ['Net Period Profit', round2(recon.cashSales - recon.cashPurchases - recon.cashExpenses), round2(recon.upiSales - recon.upiPurchases - recon.upiExpenses), periodProfit, periodProfit >= 0 ? 'PROFIT' : 'LOSS'],
+      ['Daily / Weekly / 30d Profit', analytics.profit.daily.netProfit, analytics.profit.weekly.netProfit, analytics.profit.monthly.netProfit, 'D / W / M'],
+      ['ABV / UPT / Growth', abv, upt, analytics.lastWeek.label, analytics.lastWeek.status]
     ];
 
     kpiRows.forEach(function(r, idx) {
       var row = summarySheet.addRow(r);
       row.height = 22;
-      var bg = idx % 2 === 0 ? 'FFF8FAFC' : 'FFE2E8F0';
+      var bg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF1F5F9';
       row.eachCell(function(cell, colNumber) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1 || colNumber === 3) {
-          cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-          cell.alignment = { vertical: 'middle', horizontal: 'left' };
-        } else if (colNumber === 2) {
-          var fontColor = 'FF0F172A';
-          if (idx >= 7 && idx <= 10) {
-            fontColor = Number(r[1]) >= 0 ? 'FF059669' : 'FFDC2626';
-          } else if (idx >= 13) {
-            if (r[3] === 'Up') fontColor = 'FF059669';
-            else if (r[3] === 'Down') fontColor = 'FFDC2626';
-          }
-          cell.font = { bold: true, size: 11, color: { argb: fontColor } };
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        } else if (colNumber === 4) {
-          cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        }
+        cell.alignment = { vertical: 'middle', horizontal: colNumber === 1 ? 'left' : 'center' };
+        cell.font = { bold: colNumber === 1 || colNumber === 4, size: 10.5, color: { argb: 'FF0F172A' } };
       });
     });
 
-    summarySheet.addRow([]).height = 12;
+    summarySheet.addRow([]).height = 10;
 
-    var itemHeader = summarySheet.addRow(['Item Name', 'Unit Price (₹)', 'Qty Sold', 'Total Revenue (₹)']);
+    // ITEM PERFORMANCE WITH VISUAL BARS
+    var itemHeader = summarySheet.addRow(['ITEM', 'RATE (₹)', 'QTY', 'MARKDOWN (₹)', 'REVENUE (₹)']);
     itemHeader.height = 24;
     itemHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+      cell.font = { bold: true, size: 10.5, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF059669' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
       cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
@@ -1195,311 +1179,162 @@ app.get('/api/ledger/export', async function(req, res) {
 
     var itemStartRow = itemHeader.number + 1;
     var itemList = Object.values(itemMap).sort(function(a, b) { return b.revenue - a.revenue; });
-
     itemList.forEach(function(it) {
-      var r = summarySheet.addRow([it.name, it.price, it.qty, it.revenue]);
-      r.height = 22;
-      r.eachCell(function(cell) {
-        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
+      var r = summarySheet.addRow([it.name, it.price, it.qty, it.markdown, it.revenue]);
+      r.height = 21;
+      r.eachCell(function(cell, colNumber) {
+        cell.font = { size: 10.5, color: { argb: 'FF0F172A' }, bold: colNumber === 5 };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.alignment = { vertical: 'middle', horizontal: colNumber === 1 ? 'left' : 'center' };
       });
     });
 
     var itemEndRow = summarySheet.lastRow.number;
     if (itemEndRow >= itemStartRow) {
       summarySheet.addConditionalFormatting({
-        ref: 'D' + itemStartRow + ':D' + itemEndRow,
-        rules: [
-          {
-            type: 'colorScale',
-            cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
-            color: [{ argb: 'FFFEE2E2' }, { argb: 'FFFEF08A' }, { argb: 'FF86EFAC' }]
-          }
-        ]
+        ref: 'E' + itemStartRow + ':E' + itemEndRow,
+        rules: [{
+          type: 'dataBar',
+          cfvo: [{ type: 'min' }, { type: 'max' }],
+          color: { argb: 'FF10B981' }
+        }]
       });
       summarySheet.addConditionalFormatting({
         ref: 'C' + itemStartRow + ':C' + itemEndRow,
-        rules: [
-          {
-            type: 'dataBar',
-            cfvo: [{ type: 'min' }, { type: 'max' }],
-            color: { argb: 'FF3B82F6' }
-          }
-        ]
+        rules: [{
+          type: 'dataBar',
+          cfvo: [{ type: 'min' }, { type: 'max' }],
+          color: { argb: 'FF3B82F6' }
+        }]
       });
     }
 
-    var catSheet = workbook.addWorksheet('Category Wise Report', {
-      views: [{ state: 'frozen', ySplit: 1 }]
-    });
-
+    // TAB 2: CATEGORY SUMMARY
+    var catSheet = workbook.addWorksheet('Categories', { views: [{ state: 'frozen', ySplit: 2 }] });
     catSheet.columns = [
-      { width: 22 },
-      { width: 46 },
+      { width: 20 },
       { width: 16 },
       { width: 18 },
       { width: 20 },
-      { width: 18 }
+      { width: 16 }
     ];
+    var catTitle = catSheet.addRow(['CATEGORY MIX']);
+    catSheet.mergeCells('A1:E1');
+    catTitle.height = 28;
+    catTitle.getCell(1).font = { bold: true, size: 13, color: { argb: 'FFFFFFFF' } };
+    catTitle.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    catTitle.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
 
-    var catTitleRow = catSheet.addRow(['CATEGORY WISE SALES REPORT']);
-    catSheet.mergeCells('A1:F1');
-    catTitleRow.height = 30;
-    catTitleRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
-    catTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
-    catTitleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
-
-    var catSubRow = catSheet.addRow([filterLabel]);
-    catSheet.mergeCells('A2:F2');
-    catSubRow.height = 20;
-    catSubRow.getCell(1).font = { italic: true, size: 10, color: { argb: 'FFE2E8F0' } };
-    catSubRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
-    catSubRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
-
-    catSheet.addRow([]).height = 10;
-
-    var catHeader = catSheet.addRow([
-      'Category',
-      'Products Included',
-      'Total Qty Sold',
-      'Total Markdown (₹)',
-      'Total Revenue (₹)',
-      '% of Total Sales'
-    ]);
+    var catHeader = catSheet.addRow(['CATEGORY', 'QTY', 'MARKDOWN (₹)', 'REVENUE (₹)', 'SHARE %']);
     catHeader.height = 24;
     catHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+      cell.font = { bold: true, size: 10.5, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F766E' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
     });
 
-    var catStartRow = catHeader.number + 1;
-    var catList = Object.values(categoryMap).sort(function(a, b) { return b.revenue - a.revenue; });
-
-    catList.forEach(function(c, idx) {
-      var sharePct = totalRevenue > 0 ? Number(((c.revenue / totalRevenue) * 100).toFixed(1)) : 0;
-      var row = catSheet.addRow([
-        c.category,
-        Object.keys(c.itemsSet).join(', '),
-        c.qty,
-        c.markdown,
-        c.revenue,
-        sharePct + '%'
-      ]);
+    var catStart = catHeader.number + 1;
+    Object.values(categoryMap).sort(function(a, b) { return b.revenue - a.revenue; }).forEach(function(c, idx) {
+      var share = totalRevenue > 0 ? Number(((c.revenue / totalRevenue) * 100).toFixed(1)) : 0;
+      var row = catSheet.addRow([c.category, c.qty, c.markdown, c.revenue, share]);
       row.height = 22;
-      var bg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF1F5F9';
-      row.eachCell(function(cell, colNumber) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-        cell.font = { size: 11, color: { argb: 'FF0F172A' }, bold: colNumber === 1 || colNumber === 5 };
+      row.eachCell(function(cell, col) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC' } };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        cell.alignment = {
-          vertical: 'middle',
-          horizontal: (colNumber === 1 || colNumber === 2) ? 'left' : 'center'
-        };
+        cell.alignment = { vertical: 'middle', horizontal: col === 1 ? 'left' : 'center' };
       });
     });
-
-    var catEndRow = catSheet.lastRow.number;
-    if (catEndRow >= catStartRow) {
+    var catEnd = catSheet.lastRow.number;
+    if (catEnd >= catStart) {
       catSheet.addConditionalFormatting({
-        ref: 'E' + catStartRow + ':E' + catEndRow,
-        rules: [
-          {
-            type: 'colorScale',
-            cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
-            color: [{ argb: 'FFFEE2E2' }, { argb: 'FFFEF08A' }, { argb: 'FF86EFAC' }]
-          }
-        ]
-      });
-      catSheet.addConditionalFormatting({
-        ref: 'C' + catStartRow + ':C' + catEndRow,
-        rules: [
-          {
-            type: 'dataBar',
-            cfvo: [{ type: 'min' }, { type: 'max' }],
-            color: { argb: 'FF3B82F6' }
-          }
-        ]
+        ref: 'E' + catStart + ':E' + catEnd,
+        rules: [{ type: 'dataBar', cfvo: [{ type: 'min' }, { type: 'max' }], color: { argb: 'FF0EA5E9' } }]
       });
     }
 
-    var catTotalRow = catSheet.addRow([
-      'TOTAL',
-      'All Categories',
-      totalQty,
-      totalMarkdown,
-      totalRevenue,
-      totalRevenue > 0 ? '100.0%' : '0.0%'
-    ]);
-    catTotalRow.height = 24;
-    catTotalRow.eachCell(function(cell, colNumber) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FF000000' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF59E0B' } };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-      cell.alignment = {
-        vertical: 'middle',
-        horizontal: (colNumber === 1 || colNumber === 2) ? 'left' : 'center'
-      };
-    });
-
-    var ledgerSheet = workbook.addWorksheet('Detailed Ledger', {
-      views: [{ state: 'frozen', ySplit: 1 }]
-    });
-
+    // TAB 3: SALES LEDGER
+    var ledgerSheet = workbook.addWorksheet('Sales', { views: [{ state: 'frozen', ySplit: 1 }] });
     ledgerSheet.columns = [
-      { header: 'Date (IST)', key: 'date', width: 15 },
-      { header: 'Time (IST)', key: 'time', width: 15 },
-      { header: 'Method', key: 'method', width: 14 },
-      { header: 'Sold Items', key: 'items', width: 52 },
-      { header: 'Total Qty', key: 'qty', width: 14 },
-      { header: 'Total Amount (₹)', key: 'amount', width: 18 }
+      { header: 'DATE', key: 'date', width: 14 },
+      { header: 'TIME', key: 'time', width: 12 },
+      { header: 'MODE', key: 'method', width: 12 },
+      { header: 'ITEMS', key: 'items', width: 46 },
+      { header: 'QTY', key: 'qty', width: 10 },
+      { header: 'AMOUNT (₹)', key: 'amount', width: 15 }
     ];
-
-    var lHeader = ledgerSheet.getRow(1);
-    lHeader.height = 24;
-    lHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
+    ledgerSheet.getRow(1).eachCell(function(cell) {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
     });
-
     entries.forEach(function(entry, idx) {
+      var mode = normalizePaymentMethod(entry.paymentMethod);
       var timeStr = new Date(entry.createdAt).toLocaleTimeString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
+        timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true
       });
       var itemsText = (entry.items || []).map(function(i) {
-        var exactName = resolveMenuItemName(i.name, i.price);
-        var md = Number(i.markdown || 0);
-        var mdText = md > 0 ? ' (-₹' + md + ' MD)' : '';
-        return exactName + ' ₹' + i.price + ' x ' + i.qty + mdText;
+        return resolveMenuItemName(i.name, i.price) + ' x' + i.qty;
       }).join(', ');
-
       var row = ledgerSheet.addRow({
         date: entry.dateStr,
         time: timeStr,
-        method: normalizePaymentMethod(entry.paymentMethod),
+        method: mode,
         items: itemsText,
         qty: entry.totalQty,
         amount: entry.totalAmount
       });
-      row.height = 22;
-
-      var rowBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF1F5F9';
-      row.eachCell(function(cell, colNumber) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
-        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1 || colNumber === 2 || colNumber === 3) {
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        } else if (colNumber === 4) {
-          cell.alignment = { vertical: 'middle', horizontal: 'left' };
-        } else {
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      row.eachCell(function(cell, col) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC' } };
+        if (col === 3) {
+          cell.font = { bold: true, color: { argb: mode === 'ONLINE' ? 'FF0284C7' : 'FF059669' } };
         }
+        cell.alignment = { vertical: 'middle', horizontal: col === 4 ? 'left' : 'center' };
       });
     });
 
-    var lastLedgerRow = ledgerSheet.lastRow.number;
-    if (lastLedgerRow >= 2) {
-      ledgerSheet.addConditionalFormatting({
-        ref: 'F2:F' + lastLedgerRow,
-        rules: [
-          {
-            type: 'colorScale',
-            cfvo: [{ type: 'min' }, { type: 'percentile', value: 50 }, { type: 'max' }],
-            color: [{ argb: 'FFFEF3C7' }, { argb: 'FFFDE68A' }, { argb: 'FF34D399' }]
-          }
-        ]
-      });
-      ledgerSheet.addConditionalFormatting({
-        ref: 'E2:E' + lastLedgerRow,
-        rules: [
-          {
-            type: 'cellIs',
-            operator: 'greaterThanOrEqual',
-            formulae: [5],
-            style: {
-              fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFBFDBFE' } },
-              font: { bold: true, color: { argb: 'FF1E3A8A' } }
-            }
-          }
-        ]
-      });
-    }
-
-    var purSheet = workbook.addWorksheet('Purchase Book', {
-      views: [{ state: 'frozen', ySplit: 1 }]
-    });
-
+    // TAB 4: PURCHASES
+    var purSheet = workbook.addWorksheet('Purchases', { views: [{ state: 'frozen', ySplit: 1 }] });
     purSheet.columns = [
-      { header: 'Date (IST)', key: 'date', width: 15 },
-      { header: 'Product', key: 'rawName', width: 28 },
-      { header: 'Qty Added', key: 'qty', width: 14 },
-      { header: 'Note', key: 'note', width: 32 },
-      { header: 'Amount (₹)', key: 'amount', width: 18 }
+      { header: 'DATE', key: 'date', width: 14 },
+      { header: 'PRODUCT', key: 'rawName', width: 24 },
+      { header: 'QTY', key: 'qty', width: 10 },
+      { header: 'MODE', key: 'payMode', width: 12 },
+      { header: 'NOTE', key: 'note', width: 26 },
+      { header: 'COST (₹)', key: 'amount', width: 15 }
     ];
-
-    var pHeader = purSheet.getRow(1);
-    pHeader.height = 24;
-    pHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+    purSheet.getRow(1).eachCell(function(cell) {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF991B1B' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
     });
-
-    purchases.forEach(function(p, idx) {
-      var pRow = purSheet.addRow({
+    purchases.forEach(function(p) {
+      purSheet.addRow({
         date: p.dateStr,
         rawName: p.rawName,
         qty: Number(p.qty || 1),
+        payMode: normalizePaymentMethod(p.payMode),
         note: p.note || '-',
         amount: Number(p.amount || 0)
       });
-      pRow.height = 22;
-      var pBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFFEF2F2';
-      pRow.eachCell(function(cell, colNumber) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: pBg } };
-        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1 || colNumber === 3 || colNumber === 5) {
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        } else {
-          cell.alignment = { vertical: 'middle', horizontal: 'left' };
-        }
-      });
     });
 
-    var expSheet = workbook.addWorksheet('Expenses', {
-      views: [{ state: 'frozen', ySplit: 1 }]
-    });
-
+    // TAB 5: EXPENSES
+    var expSheet = workbook.addWorksheet('Expenses', { views: [{ state: 'frozen', ySplit: 1 }] });
     expSheet.columns = [
-      { header: 'Date (IST)', key: 'date', width: 15 },
-      { header: 'Category', key: 'expenseType', width: 18 },
-      { header: 'Description', key: 'title', width: 28 },
-      { header: 'Mode', key: 'payMode', width: 14 },
-      { header: 'Note', key: 'note', width: 32 },
-      { header: 'Amount (₹)', key: 'amount', width: 18 }
+      { header: 'DATE', key: 'date', width: 14 },
+      { header: 'TYPE', key: 'expenseType', width: 16 },
+      { header: 'ITEM', key: 'title', width: 24 },
+      { header: 'MODE', key: 'payMode', width: 12 },
+      { header: 'NOTE', key: 'note', width: 24 },
+      { header: 'AMOUNT (₹)', key: 'amount', width: 15 }
     ];
-
-    var eHeader = expSheet.getRow(1);
-    eHeader.height = 24;
-    eHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+    expSheet.getRow(1).eachCell(function(cell) {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB45309' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
     });
-
-    filteredExpenses.forEach(function(ex, idx) {
-      var eRow = expSheet.addRow({
+    filteredExpenses.forEach(function(ex) {
+      expSheet.addRow({
         date: ex.dateStr,
         expenseType: String(ex.expenseType || '').toUpperCase(),
         title: ex.title,
@@ -1507,43 +1342,30 @@ app.get('/api/ledger/export', async function(req, res) {
         note: ex.note || '-',
         amount: Number(ex.amount || 0)
       });
-      eRow.height = 22;
-      var eBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFFFFBEB';
-      eRow.eachCell(function(cell, colNumber) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: eBg } };
-        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1 || colNumber === 2 || colNumber === 4 || colNumber === 6) {
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        } else {
-          cell.alignment = { vertical: 'middle', horizontal: 'left' };
-        }
-      });
     });
 
-    var fileName = 'Sales_Ledger_' + (req.query.date || 'All') + '.xlsx';
+    var fileName = 'Cafe_Accountancy_' + (req.query.date || 'All') + '.xlsx';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="' + fileName + '"');
-
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {
-    console.error('Excel export error:', err);
-    res.status(500).json({ error: 'Failed to export Excel' });
+    res.status(500).json({ error: 'Excel export failed' });
   }
 });
 
+// --- FRONTEND CLIENT SCRIPT ---
 app.get('/app.js', function(req, res) {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.send(
     'var MENU_ITEMS = ' + JSON.stringify(MENU_ITEMS) + ';\n' +
     `
-var STORAGE_KEY = 'cafe_ledger_backup_v1';
-var PURCHASE_STORAGE_KEY = 'cafe_purchase_book_v1';
-var EXPENSE_STORAGE_KEY = 'cafe_tally_expenses_v1';
-var TALLY_STORAGE_KEY = 'cafe_cash_upi_tally_v1';
-var RUQ_KAR_STORAGE_KEY = 'cafe_ruq_kar_v1';
-var INVENTORY_STORAGE_KEY = 'cafe_pos_inventory_v1';
+var STORAGE_KEY = 'cafe_ledger_v2';
+var PURCHASE_STORAGE_KEY = 'cafe_purchase_v2';
+var EXPENSE_STORAGE_KEY = 'cafe_expense_v2';
+var TALLY_STORAGE_KEY = 'cafe_tally_v2';
+var RUQ_KAR_STORAGE_KEY = 'cafe_ruqkar_v2';
+var INVENTORY_STORAGE_KEY = 'cafe_inventory_v2';
 
 var cart = {};
 var activeMdItemId = null;
@@ -1551,233 +1373,65 @@ var pendingPayContext = null;
 var ruqKarAccounts = [];
 var selectedRuqKarId = null;
 var inventoryItems = [];
+var currentTallyState = {
+  cashSales: 0,
+  upiSales: 0,
+  cashPurchases: 0,
+  upiPurchases: 0,
+  cashExpenses: 0,
+  upiExpenses: 0,
+  expectedMeraGalla: 0,
+  expectedUpi: 0
+};
 
-function byId(id) {
-  return document.getElementById(id);
-}
-
-function setText(id, text) {
-  var el = byId(id);
-  if (el) el.textContent = text;
-}
-
-function getItemSubtotal(item) {
-  var gross = Number(item.price || 0) * Number(item.qty || 0);
-  var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
-  return Math.max(0, gross - md);
+function byId(id) { return document.getElementById(id); }
+function setText(id, text) { var el = byId(id); if (el) el.textContent = text; }
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+function fmtMoney(n) {
+  var v = round2(n);
+  return (v % 1 === 0) ? String(v) : v.toFixed(2);
 }
 
 function getTodayIST() {
-  var now = new Date();
-  var ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
+  var ist = new Date(Date.now() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(0, 10);
 }
 
 function getISTTimeHHMM(dateStr) {
-  var d = new Date(dateStr);
-  var ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
+  var ist = new Date(new Date(dateStr).getTime() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(11, 16);
 }
 
-function shiftDateStrClient(dateStr, deltaDays) {
-  var parts = dateStr.split('-').map(Number);
-  var utc = Date.UTC(parts[0], parts[1] - 1, parts[2]) + (deltaDays * 24 * 60 * 60 * 1000);
-  return new Date(utc).toISOString().slice(0, 10);
-}
-
-function getMonSunWeekRangeClient(dateStr) {
-  var parts = dateStr.split('-').map(Number);
-  var utcDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
-  var dayOfWeek = utcDate.getUTCDay();
-  var daysSinceMonday = (dayOfWeek + 6) % 7;
-  var start = shiftDateStrClient(dateStr, -daysSinceMonday);
-  var end = shiftDateStrClient(start, 6);
-  return { start: start, end: end };
-}
-
-function calcGrowthClient(currentVal, prevVal) {
-  if (prevVal === 0) {
-    if (currentVal === 0) return { label: '0.0%', status: 'Flat' };
-    return { label: 'N/A', status: 'New' };
-  }
-  var pct = ((currentVal - prevVal) / prevVal) * 100;
-  var sign = pct > 0 ? '+' : '';
-  return {
-    label: sign + pct.toFixed(1) + '%',
-    status: pct > 0 ? 'Up' : (pct < 0 ? 'Down' : 'Flat')
-  };
-}
-
-function getLocalEntries() {
+function getLocal(key, defVal) {
   try {
-    var raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
+    var raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : defVal;
+  } catch (e) { return defVal; }
 }
 
-function saveLocalEntry(items, paymentMethod) {
-  var entries = getLocalEntries();
-  var totalAmount = 0;
-  var totalQty = 0;
-  var formattedItems = items.map(function(item) {
-    var price = Number(item.price) || 0;
-    var qty = Number(item.qty) || 0;
-    var gross = price * qty;
-    var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
-    var subtotal = Math.max(0, gross - md);
-    totalAmount += subtotal;
-    totalQty += qty;
-    return {
-      name: String(item.name),
-      price: price,
-      qty: qty,
-      markdown: md,
-      subtotal: subtotal
-    };
+function setLocal(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+}
+
+function dedupeById(serverList, localList) {
+  var map = {};
+  (localList || []).forEach(function(item) { if (item && item._id) map[String(item._id)] = item; });
+  (serverList || []).forEach(function(item) { if (item && item._id) map[String(item._id)] = item; });
+  return Object.values(map).sort(function(a, b) {
+    return new Date(b.createdAt || b.updatedAt || 0) - new Date(a.createdAt || a.updatedAt || 0);
   });
-
-  var newEntry = {
-    _id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    items: formattedItems,
-    paymentMethod: paymentMethod === 'ONLINE' ? 'ONLINE' : 'CASH',
-    totalAmount: totalAmount,
-    totalQty: totalQty,
-    dateStr: getTodayIST(),
-    createdAt: new Date().toISOString()
-  };
-
-  entries.unshift(newEntry);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-  } catch (e) {}
-  return newEntry;
 }
 
-function deleteLocalEntry(id) {
-  var entries = getLocalEntries().filter(function(e) { return e._id !== id; });
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-  } catch (e) {}
+function normalizeMode(m) {
+  var v = String(m || '').toUpperCase();
+  return (v === 'ONLINE' || v === 'UPI') ? 'ONLINE' : 'CASH';
 }
 
-function getLocalPurchases() {
-  try {
-    var raw = localStorage.getItem(PURCHASE_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveLocalPurchase(rawName, qty, amount, note, dateStr, productKey) {
-  var list = getLocalPurchases();
-  var entry = {
-    _id: 'local_pur_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    productKey: productKey || '',
-    rawName: rawName,
-    qty: Number(qty) || 1,
-    amount: Number(amount),
-    note: note || '',
-    dateStr: dateStr || getTodayIST(),
-    createdAt: new Date().toISOString()
-  };
-  list.unshift(entry);
-  try {
-    localStorage.setItem(PURCHASE_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {}
-  return entry;
-}
-
-function deleteLocalPurchase(id) {
-  var list = getLocalPurchases().filter(function(p) { return p._id !== id; });
-  try {
-    localStorage.setItem(PURCHASE_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {}
-}
-
-function getLocalExpenses() {
-  try {
-    var raw = localStorage.getItem(EXPENSE_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveLocalExpense(expObj) {
-  var list = getLocalExpenses();
-  var entry = Object.assign({}, expObj, {
-    _id: 'local_exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    createdAt: new Date().toISOString()
-  });
-  list.unshift(entry);
-  try {
-    localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {}
-  return entry;
-}
-
-function deleteLocalExpense(id) {
-  var list = getLocalExpenses().filter(function(e) { return e._id !== id; });
-  try {
-    localStorage.setItem(EXPENSE_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {}
-}
-
-function getLocalTallyMap() {
-  try {
-    var raw = localStorage.getItem(TALLY_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (e) {
-    return {};
-  }
-}
-
-function saveLocalTally(dateStr, tallyObj) {
-  var map = getLocalTallyMap();
-  map[dateStr] = Object.assign({}, tallyObj, { dateStr: dateStr, updatedAt: new Date().toISOString() });
-  try {
-    localStorage.setItem(TALLY_STORAGE_KEY, JSON.stringify(map));
-  } catch (e) {}
-}
-
-function getLocalRuqKar() {
-  try {
-    var raw = localStorage.getItem(RUQ_KAR_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveLocalRuqKar(list) {
-  try {
-    localStorage.setItem(RUQ_KAR_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {}
-}
-
-function getLocalInventory() {
-  try {
-    var raw = localStorage.getItem(INVENTORY_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    return [];
-  }
-}
-
-function saveLocalInventory(list) {
-  try {
-    localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(list));
-  } catch (e) {}
-}
-
+// --- INVENTORY ---
 function findMenuItemByAny(idOrName, price) {
-  var targetId = String(idOrName || '').toLowerCase();
+  var target = String(idOrName || '').toLowerCase();
   return MENU_ITEMS.find(function(m) {
-    return m.id === targetId ||
-      (m.name.toLowerCase() === targetId && (price ? Number(m.price) === Number(price) : true));
+    return m.id === target || (m.name.toLowerCase() === target && (price ? Number(m.price) === Number(price) : true));
   }) || null;
 }
 
@@ -1789,26 +1443,25 @@ function getStockForMenuItem(item) {
   return found ? Number(found.stockQty || 0) : null;
 }
 
+function mergeInventory(serverList, localList) {
+  var map = {};
+  (localList || []).forEach(function(i) { map[i.productKey || i._id] = Object.assign({}, i); });
+  (serverList || []).forEach(function(i) { map[i.productKey || i._id] = Object.assign({}, i); });
+  return Object.values(map).sort(function(a, b) { return new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0); });
+}
+
 function addInventoryLocally(productKey, productName, price, qty, note, dateStr) {
   var addQty = Number(qty) || 0;
-  if (addQty <= 0) return;
-  var list = getLocalInventory();
-  if (list.length === 0 && inventoryItems.length > 0) {
-    list = inventoryItems.map(function(i) { return Object.assign({}, i); });
-  }
-  var existing = list.find(function(inv) {
-    return inv.productKey === productKey ||
-      (inv.productName && inv.productName.toLowerCase() === String(productName || '').toLowerCase() && Number(inv.price || 0) === Number(price || 0));
-  });
+  if (addQty === 0) return;
+  var list = getLocal(INVENTORY_STORAGE_KEY, []);
+  if (list.length === 0 && inventoryItems.length > 0) list = inventoryItems.slice();
+  var existing = list.find(function(inv) { return inv.productKey === productKey; });
   if (existing) {
-    existing.stockQty = Number(existing.stockQty || 0) + addQty;
-    if (price) existing.price = Number(price);
-    if (note) existing.note = note;
-    if (dateStr) existing.dateStr = dateStr;
+    existing.stockQty = Math.max(0, Number(existing.stockQty || 0) + addQty);
     existing.updatedAt = new Date().toISOString();
-  } else {
+  } else if (addQty > 0) {
     list.unshift({
-      _id: 'local_inv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      _id: 'local_inv_' + Date.now(),
       productKey: productKey,
       productName: productName,
       price: Number(price || 0),
@@ -1819,68 +1472,39 @@ function addInventoryLocally(productKey, productName, price, qty, note, dateStr)
     });
   }
   inventoryItems = list;
-  saveLocalInventory(list);
+  setLocal(INVENTORY_STORAGE_KEY, list);
   renderInventoryUI();
   renderMenu();
   renderRuqKarMenu();
 }
 
 function deductInventoryLocally(soldItems) {
-  if (!Array.isArray(soldItems) || soldItems.length === 0) return;
-  var list = getLocalInventory();
-  if (list.length === 0 && inventoryItems.length > 0) {
-    list = inventoryItems.map(function(i) { return Object.assign({}, i); });
-  }
-  soldItems.forEach(function(sold) {
+  var list = getLocal(INVENTORY_STORAGE_KEY, []);
+  if (list.length === 0 && inventoryItems.length > 0) list = inventoryItems.slice();
+  (soldItems || []).forEach(function(sold) {
     var qty = Number(sold.qty) || 0;
-    if (qty <= 0) return;
-    var menuMatch = findMenuItemByAny(sold.id || sold.name, sold.price);
-    var key = menuMatch ? menuMatch.id : (String(sold.name || '').toLowerCase() + (sold.price ? ('-' + sold.price) : ''));
-    var target = list.find(function(inv) {
-      return inv.productKey === key ||
-        (menuMatch && inv.productName && inv.productName.toLowerCase() === menuMatch.name.toLowerCase() && Number(inv.price || 0) === Number(menuMatch.price));
-    });
+    var m = findMenuItemByAny(sold.id || sold.name, sold.price);
+    var key = m ? m.id : '';
+    var target = list.find(function(inv) { return inv.productKey === key; });
     if (target) {
       target.stockQty = Math.max(0, Number(target.stockQty || 0) - qty);
       target.updatedAt = new Date().toISOString();
     }
   });
   inventoryItems = list;
-  saveLocalInventory(list);
+  setLocal(INVENTORY_STORAGE_KEY, list);
+  renderInventoryUI();
   renderMenu();
   renderRuqKarMenu();
-  renderInventoryUI();
-}
-
-function mergeInventoryWithLocal(serverList, localList) {
-  var map = {};
-  (localList || []).forEach(function(item) {
-    var k = item.productKey || String(item._id);
-    map[k] = Object.assign({}, item);
-  });
-  (serverList || []).forEach(function(item) {
-    var k = item.productKey || String(item._id);
-    map[k] = Object.assign({}, item);
-  });
-  return Object.values(map).sort(function(a, b) {
-    return new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0);
-  });
 }
 
 function populateProductSelects() {
-  var ids = ['inv-product-select', 'pur-product-select'];
-  var optionsHtml = MENU_ITEMS.map(function(m) {
+  var opts = MENU_ITEMS.map(function(m) {
     return '<option value="' + m.id + '">' + m.name + ' (₹' + m.price + ')</option>';
   }).join('');
-
-  ids.forEach(function(id) {
-    var select = byId(id);
-    if (!select) return;
-    var currentVal = select.value;
-    select.innerHTML = optionsHtml;
-    if (currentVal && MENU_ITEMS.some(function(m) { return m.id === currentVal; })) {
-      select.value = currentVal;
-    }
+  ['inv-product-select', 'pur-product-select'].forEach(function(id) {
+    var el = byId(id);
+    if (el) el.innerHTML = opts;
   });
 }
 
@@ -1888,346 +1512,112 @@ function renderInventoryUI() {
   var tbody = byId('inventory-body');
   var totalSkus = inventoryItems.length;
   var totalUnits = 0;
-  var lowStockCount = 0;
+  var lowCount = 0;
+  var maxQty = 1;
 
   inventoryItems.forEach(function(it) {
     var q = Number(it.stockQty || 0);
     totalUnits += q;
-    if (q <= 5) lowStockCount += 1;
+    if (q <= 5) lowCount++;
+    if (q > maxQty) maxQty = q;
   });
 
   setText('inv-stat-skus', String(totalSkus));
   setText('inv-stat-units', String(totalUnits));
-  setText('inv-stat-low', String(lowStockCount));
+  setText('inv-stat-low', String(lowCount));
 
   if (!tbody) return;
   if (inventoryItems.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:20px;">No stock yet. Add stock here or record a Purchase in Ledger (auto-adds stock).</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">No stock tracked yet</td></tr>';
     return;
   }
 
   tbody.innerHTML = inventoryItems.map(function(it) {
     var q = Number(it.stockQty || 0);
-    var statusBadge = q <= 0
-      ? '<span style="color:#ef4444;font-weight:700;">Out of Stock</span>'
-      : (q <= 5
-        ? '<span style="color:#f59e0b;font-weight:700;">Low Stock</span>'
-        : '<span style="color:#10b981;font-weight:700;">In Stock</span>');
+    var pct = Math.min(100, Math.round((q / Math.max(20, maxQty)) * 100));
+    var color = q <= 0 ? '#dc2626' : (q <= 5 ? '#d97706' : '#059669');
+    var label = q <= 0 ? 'OUT' : (q <= 5 ? 'LOW' : 'OK');
 
     return '<tr>' +
-      '<td><strong>' + it.productName + '</strong>' + (it.price ? (' <span style="color:#94a3b8;">(₹' + it.price + ')</span>') : '') + '</td>' +
-      '<td><strong>' + q + '</strong></td>' +
-      '<td>' + statusBadge + '</td>' +
-      '<td style="color:#94a3b8;">' + (it.note || '-') + '</td>' +
-      '<td style="white-space:nowrap;">' +
-        '<button type="button" class="qty-btn" style="display:inline-flex;margin-right:4px;" data-inv-action="dec" data-inv-key="' + it.productKey + '">-</button>' +
-        '<button type="button" class="qty-btn" style="display:inline-flex;" data-inv-action="inc" data-inv-key="' + it.productKey + '">+</button>' +
+      '<td><strong>' + it.productName + '</strong> <span class="muted">₹' + (it.price || 0) + '</span></td>' +
+      '<td>' +
+        '<div class="bar-wrap">' +
+          '<span class="badge" style="background:' + color + '18;color:' + color + ';border:1px solid ' + color + '40;">' + q + ' · ' + label + '</span>' +
+          '<div class="mini-bar"><div style="width:' + pct + '%;background:' + color + ';"></div></div>' +
+        '</div>' +
       '</td>' +
-      '<td><button type="button" class="del-btn" data-inv-del-key="' + it.productKey + '" data-inv-id="' + (it._id || '') + '">Delete</button></td>' +
+      '<td class="muted">' + (it.note || '—') + '</td>' +
+      '<td>' +
+        '<button type="button" class="icon-btn" data-inv-act="dec" data-inv-key="' + it.productKey + '">−</button> ' +
+        '<button type="button" class="icon-btn" data-inv-act="inc" data-inv-key="' + it.productKey + '">+</button>' +
+      '</td>' +
+      '<td><button type="button" class="del-btn" data-inv-del="' + it.productKey + '" data-inv-id="' + (it._id || '') + '">✕</button></td>' +
     '</tr>';
   }).join('');
 }
 
 function loadInventory() {
-  inventoryItems = mergeInventoryWithLocal([], getLocalInventory());
+  inventoryItems = mergeInventory([], getLocal(INVENTORY_STORAGE_KEY, []));
   renderInventoryUI();
-  renderMenu();
-  renderRuqKarMenu();
-
   fetch('/api/inventory')
-    .then(function(res) {
-      if (!res.ok) throw new Error('Inventory fetch failed');
-      return res.json();
-    })
-    .then(function(data) {
-      var serverList = data.inventory || [];
-      inventoryItems = mergeInventoryWithLocal(serverList, getLocalInventory());
-      saveLocalInventory(inventoryItems);
-      renderInventoryUI();
-      renderMenu();
-      renderRuqKarMenu();
-    })
-    .catch(function() {
-      inventoryItems = mergeInventoryWithLocal([], getLocalInventory());
-      renderInventoryUI();
-      renderMenu();
-      renderRuqKarMenu();
-    });
-}
-
-function addInventoryStock(e) {
-  e.preventDefault();
-  var selectEl = byId('inv-product-select');
-  var qtyEl = byId('inv-qty');
-  var noteEl = byId('inv-note');
-  var dateEl = byId('inv-date');
-
-  var selectedId = selectEl ? selectEl.value : '';
-  var qty = qtyEl ? parseInt(qtyEl.value, 10) : NaN;
-  var note = noteEl ? noteEl.value.trim() : '';
-  var dateStr = (dateEl && dateEl.value) || getTodayIST();
-
-  var menuObj = MENU_ITEMS.find(function(m) { return m.id === selectedId; });
-  if (!menuObj || isNaN(qty) || qty <= 0) {
-    showToast('Select product & valid Qty');
-    return;
-  }
-
-  var btn = byId('inv-add-btn');
-  if (btn) btn.disabled = true;
-
-  var payload = {
-    product: menuObj.id,
-    productName: menuObj.name,
-    price: menuObj.price,
-    qty: qty,
-    note: note,
-    dateStr: dateStr
-  };
-
-  fetch('/api/inventory', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  })
-  .then(function(res) {
-    if (!res.ok) throw new Error('Save failed');
-    return res.json();
-  })
-  .then(function(data) {
-    if (data && data.item) {
-      inventoryItems = mergeInventoryWithLocal([data.item], inventoryItems);
-    } else {
-      addInventoryLocally(menuObj.id, menuObj.name, menuObj.price, qty, note, dateStr);
-    }
-    saveLocalInventory(inventoryItems);
-    if (qtyEl) qtyEl.value = '';
-    if (noteEl) noteEl.value = '';
-    renderInventoryUI();
-    renderMenu();
-    renderRuqKarMenu();
-    showToast('Added ' + qty + ' ' + menuObj.name + ' to stock!');
-  })
-  .catch(function() {
-    addInventoryLocally(menuObj.id, menuObj.name, menuObj.price, qty, note, dateStr);
-    if (qtyEl) qtyEl.value = '';
-    if (noteEl) noteEl.value = '';
-    showToast('Stock saved locally for ' + menuObj.name);
-  })
-  .finally(function() {
-    if (btn) btn.disabled = false;
-  });
-}
-
-function adjustInventoryStock(productKey, delta) {
-  var target = inventoryItems.find(function(i) { return i.productKey === productKey; });
-  if (!target) return;
-  var nextQty = Math.max(0, Number(target.stockQty || 0) + delta);
-  target.stockQty = nextQty;
-  target.updatedAt = new Date().toISOString();
-  saveLocalInventory(inventoryItems);
-  renderInventoryUI();
-  renderMenu();
-  renderRuqKarMenu();
-
-  if (target._id && String(target._id).indexOf('local_inv_') !== 0) {
-    fetch('/api/inventory/' + target._id, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stockQty: nextQty })
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(d) {
+      if (d && d.inventory) {
+        inventoryItems = mergeInventory(d.inventory, getLocal(INVENTORY_STORAGE_KEY, []));
+        setLocal(INVENTORY_STORAGE_KEY, inventoryItems);
+        renderInventoryUI();
+        renderMenu();
+        renderRuqKarMenu();
+      }
     }).catch(function() {});
-  }
 }
 
-function deleteInventoryStock(productKey, id) {
-  if (!confirm('Remove this item from inventory?')) return;
-  inventoryItems = inventoryItems.filter(function(i) { return i.productKey !== productKey; });
-  saveLocalInventory(inventoryItems);
-  renderInventoryUI();
-  renderMenu();
-  renderRuqKarMenu();
-  showToast('Inventory item removed');
-
-  if (id && String(id).indexOf('local_inv_') !== 0) {
-    fetch('/api/inventory/' + id, { method: 'DELETE' }).catch(function() {});
-  }
-}
-
-function openPaymentModal(contextObj) {
-  pendingPayContext = contextObj;
-  setText('pay-modal-title', contextObj.title || 'Choose Payment Method');
-  setText('pay-modal-meta', contextObj.meta || 'Select Online or Cash before saving to ledger');
-  var backdrop = byId('pay-modal-backdrop');
-  if (backdrop) backdrop.classList.add('open');
-}
-
-function closePaymentModal() {
-  pendingPayContext = null;
-  var backdrop = byId('pay-modal-backdrop');
-  if (backdrop) backdrop.classList.remove('open');
-}
-
-function executeSaveWithPaymentMethod(method) {
-  var ctx = pendingPayContext;
-  closePaymentModal();
-  if (!ctx) return;
-  var normalizedMethod = method === 'ONLINE' ? 'ONLINE' : 'CASH';
-
-  if (ctx.source === 'POS') {
-    commitPosToLedger(ctx.items, normalizedMethod);
-  } else if (ctx.source === 'RUQ_KAR') {
-    commitRuqKarSettlement(ctx.account, ctx.payloadItems, normalizedMethod);
-  }
-}
-
-function recomputeAccountTotals(acc) {
-  var totalAmount = 0;
-  var totalQty = 0;
-  acc.items = (acc.items || []).filter(function(i) { return Number(i.qty || 0) > 0; }).map(function(i) {
-    var price = Number(i.price || 0);
-    var qty = Number(i.qty || 0);
-    var gross = price * qty;
-    var md = Math.max(0, Math.min(gross, Number(i.markdown || 0)));
-    var sub = Math.max(0, gross - md);
-    totalAmount += sub;
-    totalQty += qty;
-    return Object.assign({}, i, { price: price, qty: qty, markdown: md, subtotal: sub });
-  });
-  acc.totalAmount = totalAmount;
-  acc.totalQty = totalQty;
-  return acc;
-}
-
-function mergeAccountsWithLocal(serverList, localList) {
-  var map = {};
-  (localList || []).forEach(function(a) {
-    map[String(a._id)] = recomputeAccountTotals(Object.assign({}, a));
-  });
-  (serverList || []).forEach(function(a) {
-    map[String(a._id)] = recomputeAccountTotals(Object.assign({}, a));
-  });
-  return Object.values(map).sort(function(a, b) {
-    return new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0);
-  });
-}
-
+// --- POS & MENU ---
 function renderMenuInto(containerId, onSelect) {
-  var menuGrid = byId(containerId);
-  if (!menuGrid) return;
-  menuGrid.innerHTML = '';
-
+  var grid = byId(containerId);
+  if (!grid) return;
+  grid.innerHTML = '';
   MENU_ITEMS.forEach(function(item) {
-    var stockVal = getStockForMenuItem(item);
-    var stockBadge = stockVal !== null
-      ? ('<span class="item-stock ' + (stockVal <= 0 ? 'out' : (stockVal <= 5 ? 'low' : 'ok')) + '">Stock: ' + stockVal + '</span>')
+    var st = getStockForMenuItem(item);
+    var stHtml = st !== null
+      ? '<span class="stock-dot ' + (st <= 0 ? 'out' : (st <= 5 ? 'low' : 'ok')) + '">' + st + '</span>'
       : '';
-
     var btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'item-btn';
-    btn.innerHTML = '<span class="item-name">' + item.name + '</span><span class="item-price">₹' + item.price + '</span>' + stockBadge;
-    btn.addEventListener('click', function() {
-      onSelect(item);
-    });
-    menuGrid.appendChild(btn);
+    btn.className = 'tile-btn';
+    btn.innerHTML = stHtml +
+      '<span class="tile-name">' + item.name + '</span>' +
+      '<span class="tile-price">₹' + item.price + '</span>';
+    btn.addEventListener('click', function() { onSelect(item); });
+    grid.appendChild(btn);
   });
 }
 
-function renderMenu() {
-  renderMenuInto('menu-grid', addToCart);
-}
-
-function renderRuqKarMenu() {
-  renderMenuInto('rk-menu-grid', addItemToSelectedRuqKar);
-}
+function renderMenu() { renderMenuInto('menu-grid', addToCart); }
+function renderRuqKarMenu() { renderMenuInto('rk-menu-grid', addItemToSelectedRuqKar); }
 
 function addToCart(item) {
-  if (cart[item.id]) {
-    cart[item.id].qty += 1;
-  } else {
-    cart[item.id] = {
-      id: item.id,
-      name: item.name,
-      price: item.price,
-      qty: 1,
-      markdown: 0
-    };
-  }
+  if (cart[item.id]) cart[item.id].qty += 1;
+  else cart[item.id] = { id: item.id, name: item.name, price: item.price, qty: 1, markdown: 0 };
   renderCart();
 }
 
 function updateQty(id, delta) {
   if (!cart[id]) return;
   cart[id].qty += delta;
-  if (cart[id].qty <= 0) {
-    delete cart[id];
-  } else {
-    var gross = cart[id].price * cart[id].qty;
-    if (cart[id].markdown > gross) {
-      cart[id].markdown = gross;
-    }
-  }
-  renderCart();
-}
-
-function openMdModal(id) {
-  var item = cart[id];
-  if (!item) return;
-  activeMdItemId = id;
-
-  var gross = item.price * item.qty;
-  var curMd = Number(item.markdown || 0);
-
-  setText('md-modal-title', 'Markdown: ' + item.name + ' ₹' + item.price);
-  setText('md-modal-meta', 'Gross: ₹' + gross + ' | Current MD: ₹' + curMd + ' | Tap 1–10 to apply');
-
-  var numBtns = document.querySelectorAll('.md-num-btn');
-  numBtns.forEach(function(btn) {
-    var val = Number(btn.getAttribute('data-val'));
-    btn.classList.toggle('selected', val === curMd);
-    btn.disabled = val > gross;
-  });
-
-  var backdrop = byId('md-modal-backdrop');
-  if (backdrop) backdrop.classList.add('open');
-}
-
-function closeMdModal() {
-  activeMdItemId = null;
-  var backdrop = byId('md-modal-backdrop');
-  if (backdrop) backdrop.classList.remove('open');
-}
-
-function applyMarkdownValue(val) {
-  var id = activeMdItemId;
-  if (!id || !cart[id]) {
-    closeMdModal();
-    return;
-  }
-  var item = cart[id];
-  var gross = item.price * item.qty;
-  var num = Math.max(0, Number(val) || 0);
-  var clamped = Math.min(gross, num);
-
-  item.markdown = clamped;
-  closeMdModal();
-  renderCart();
-  showToast(clamped > 0 ? ('Markdown ₹' + clamped + ' applied') : 'Markdown cleared');
-}
-
-function clearCart() {
-  cart = {};
+  if (cart[id].qty <= 0) delete cart[id];
+  else if (cart[id].markdown > cart[id].price * cart[id].qty) cart[id].markdown = cart[id].price * cart[id].qty;
   renderCart();
 }
 
 function renderCart() {
-  var container = byId('cart-items');
+  var box = byId('cart-items');
   var saveBtn = byId('save-btn');
-  if (!container || !saveBtn) return;
+  if (!box || !saveBtn) return;
 
   var keys = Object.keys(cart);
   if (keys.length === 0) {
-    container.innerHTML = '<div class="cart-empty">Tap any item to add</div>';
+    box.innerHTML = '<div class="empty-box">Tap items to bill</div>';
     setText('cart-qty', '0');
     setText('cart-total', '0');
     saveBtn.disabled = true;
@@ -2235,1171 +1625,259 @@ function renderCart() {
   }
 
   var totalQty = 0;
-  var totalAmount = 0;
-  var html = '';
-
-  keys.forEach(function(k) {
-    var item = cart[k];
-    var gross = item.price * item.qty;
-    var md = Math.max(0, Math.min(gross, Number(item.markdown || 0)));
-    var sub = Math.max(0, gross - md);
-    totalQty += item.qty;
-    totalAmount += sub;
-
-    var subText = md > 0
-      ? ('Subtotal: ₹' + sub + ' <span class="md-tag">(-₹' + md + ' MD)</span>')
-      : ('Subtotal: ₹' + sub);
-
-    html += '<div class="cart-row">' +
-      '<div class="cart-row-info">' +
-        '<span class="cart-row-title">' + item.name + ' ₹' + item.price + '</span>' +
-        '<span class="cart-row-sub">' + subText + '</span>' +
-      '</div>' +
-      '<button type="button" class="md-btn ' + (md > 0 ? 'has-md' : '') + '" data-action="md" data-id="' + item.id + '" title="Manual Markdown">' +
-        (md > 0 ? ('MD -₹' + md) : 'MD') +
-      '</button>' +
-      '<div class="qty-controls">' +
-        '<button type="button" class="qty-btn" data-action="dec" data-id="' + item.id + '">-</button>' +
-        '<span class="qty-val">' + item.qty + '</span>' +
-        '<button type="button" class="qty-btn" data-action="inc" data-id="' + item.id + '">+</button>' +
-      '</div>' +
-    '</div>';
-  });
-
-  container.innerHTML = html;
-  setText('cart-qty', String(totalQty));
-  setText('cart-total', String(totalAmount));
-  saveBtn.disabled = false;
-}
-
-function saveToLedger() {
-  var keys = Object.keys(cart);
-  if (keys.length === 0) return;
-
   var totalAmt = 0;
-  var totalQty = 0;
-  var items = keys.map(function(k) {
+  box.innerHTML = keys.map(function(k) {
     var it = cart[k];
-    var sub = getItemSubtotal(it);
+    var gross = it.price * it.qty;
+    var md = Math.min(gross, Number(it.markdown || 0));
+    var sub = gross - md;
+    totalQty += it.qty;
     totalAmt += sub;
-    totalQty += Number(it.qty || 0);
-    return {
-      id: it.id,
-      name: it.name,
-      price: it.price,
-      qty: it.qty,
-      markdown: Number(it.markdown || 0),
-      subtotal: sub
-    };
-  });
-
-  openPaymentModal({
-    source: 'POS',
-    items: items,
-    title: 'POS Bill: ₹' + totalAmt + ' (' + totalQty + ' items)',
-    meta: 'Choose Online or Cash method before saving to Ledger'
-  });
-}
-
-function commitPosToLedger(items, paymentMethod) {
-  var saveBtn = byId('save-btn');
-  if (saveBtn) {
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving...';
-  }
-
-  fetch('/api/ledger', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: items, paymentMethod: paymentMethod })
-  })
-  .then(function(res) {
-    if (!res.ok) throw new Error('Server save failed');
-    return res.json();
-  })
-  .then(function() {
-    deductInventoryLocally(items);
-    clearCart();
-    showToast('Saved (' + paymentMethod + ') to Ledger!');
-  })
-  .catch(function() {
-    saveLocalEntry(items, paymentMethod);
-    deductInventoryLocally(items);
-    clearCart();
-    showToast('Saved locally (' + paymentMethod + ')');
-  })
-  .finally(function() {
-    if (saveBtn) {
-      saveBtn.textContent = 'Save to Ledger';
-      saveBtn.disabled = Object.keys(cart).length === 0;
-    }
-  });
-}
-
-function getSelectedRuqKarAccount() {
-  if (!selectedRuqKarId) return null;
-  return ruqKarAccounts.find(function(a) { return String(a._id) === String(selectedRuqKarId); }) || null;
-}
-
-function renderRuqKarUI() {
-  var openAccounts = ruqKarAccounts.filter(function(a) { return a.status === 'OPEN'; });
-  if (!selectedRuqKarId && openAccounts.length > 0) {
-    selectedRuqKarId = openAccounts[0]._id;
-  }
-
-  var totalPendingAmount = openAccounts.reduce(function(sum, a) { return sum + Number(a.totalAmount || 0); }, 0);
-  var totalPendingQty = openAccounts.reduce(function(sum, a) { return sum + Number(a.totalQty || 0); }, 0);
-
-  setText('rk-stat-customers', String(openAccounts.length));
-  setText('rk-stat-qty', String(totalPendingQty));
-  setText('rk-stat-due', '₹' + totalPendingAmount);
-
-  var chipsEl = byId('rk-customer-chips');
-  if (chipsEl) {
-    if (openAccounts.length === 0) {
-      chipsEl.innerHTML = '<div class="cart-empty" style="padding:10px 0;">No open Ruq_Kar accounts yet. Add Balaji or any customer above.</div>';
-    } else {
-      chipsEl.innerHTML = openAccounts.map(function(acc) {
-        var isSelected = String(acc._id) === String(selectedRuqKarId);
-        return '<button type="button" class="rk-chip ' + (isSelected ? 'selected' : '') + '" data-rk-id="' + acc._id + '">' +
-          '<span>' + acc.customerName + '</span>' +
-          '<span class="rk-chip-amt">₹' + Number(acc.totalAmount || 0) + '</span>' +
-        '</button>';
-      }).join('');
-    }
-  }
-
-  var activeAcc = getSelectedRuqKarAccount();
-  var itemsEl = byId('rk-active-items');
-  var settleBtn = byId('rk-settle-btn');
-  var deleteAccBtn = byId('rk-delete-acc-btn');
-
-  if (!activeAcc) {
-    setText('rk-active-title', 'Select or Add Customer (e.g., Balaji)');
-    if (itemsEl) itemsEl.innerHTML = '<div class="cart-empty">No customer selected</div>';
-    setText('rk-active-qty', '0');
-    setText('rk-active-total', '0');
-    if (settleBtn) settleBtn.disabled = true;
-    if (deleteAccBtn) deleteAccBtn.disabled = true;
-    return;
-  }
-
-  setText('rk-active-title', activeAcc.customerName + (activeAcc.phone ? (' (' + activeAcc.phone + ')') : ''));
-  if (deleteAccBtn) deleteAccBtn.disabled = false;
-
-  if (!activeAcc.items || activeAcc.items.length === 0) {
-    if (itemsEl) itemsEl.innerHTML = '<div class="cart-empty">Tap menu items to add to ' + activeAcc.customerName + '\\'s Ruq_Kar</div>';
-    setText('rk-active-qty', '0');
-    setText('rk-active-total', '0');
-    if (settleBtn) settleBtn.disabled = true;
-    return;
-  }
-
-  var html = activeAcc.items.map(function(it, idx) {
-    var subText = Number(it.markdown || 0) > 0
-      ? ('Subtotal: ₹' + it.subtotal + ' <span class="md-tag">(-₹' + it.markdown + ' MD)</span>')
-      : ('Subtotal: ₹' + it.subtotal);
-
     return '<div class="cart-row">' +
-      '<div class="cart-row-info">' +
-        '<span class="cart-row-title">' + it.name + ' ₹' + it.price + '</span>' +
-        '<span class="cart-row-sub">' + subText + '</span>' +
+      '<div class="cart-meta">' +
+        '<strong>' + it.name + '</strong>' +
+        '<span>₹' + sub + (md > 0 ? ' <b class="amber">(-₹' + md + ')</b>' : '') + '</span>' +
       '</div>' +
-      '<div class="qty-controls">' +
-        '<button type="button" class="qty-btn" data-rk-action="dec" data-idx="' + idx + '">-</button>' +
-        '<span class="qty-val">' + it.qty + '</span>' +
-        '<button type="button" class="qty-btn" data-rk-action="inc" data-idx="' + idx + '">+</button>' +
+      '<button type="button" class="md-pill ' + (md > 0 ? 'active' : '') + '" data-md="' + it.id + '">' + (md > 0 ? '-₹' + md : 'MD') + '</button>' +
+      '<div class="stepper">' +
+        '<button type="button" data-act="dec" data-id="' + it.id + '">−</button>' +
+        '<span>' + it.qty + '</span>' +
+        '<button type="button" data-act="inc" data-id="' + it.id + '">+</button>' +
       '</div>' +
     '</div>';
   }).join('');
 
-  if (itemsEl) itemsEl.innerHTML = html;
-  setText('rk-active-qty', String(activeAcc.totalQty || 0));
-  setText('rk-active-total', String(activeAcc.totalAmount || 0));
-  if (settleBtn) settleBtn.disabled = Number(activeAcc.totalQty || 0) <= 0;
+  setText('cart-qty', String(totalQty));
+  setText('cart-total', fmtMoney(totalAmt));
+  saveBtn.disabled = false;
 }
 
-function loadRuqKarAccounts() {
-  var localList = getLocalRuqKar();
-  ruqKarAccounts = mergeAccountsWithLocal([], localList);
-  renderRuqKarUI();
-
-  fetch('/api/ruq-kar?status=OPEN')
-    .then(function(res) {
-      if (!res.ok) throw new Error('Fetch failed');
-      return res.json();
-    })
-    .then(function(data) {
-      var serverOpen = data.accounts || [];
-      var localOpen = localList.filter(function(a) { return a.status === 'OPEN'; });
-      ruqKarAccounts = mergeAccountsWithLocal(serverOpen, localOpen);
-      saveLocalRuqKar(ruqKarAccounts);
-      renderRuqKarUI();
-    })
-    .catch(function() {
-      ruqKarAccounts = mergeAccountsWithLocal([], localList.filter(function(a) { return a.status === 'OPEN'; }));
-      renderRuqKarUI();
-    });
+// --- PAYMENT MODAL ---
+function openPaymentModal(ctx) {
+  pendingPayContext = ctx;
+  setText('pay-modal-title', ctx.title);
+  setText('pay-modal-meta', ctx.meta);
+  byId('pay-modal-backdrop').classList.add('open');
 }
 
-function createOrSelectRuqKarCustomer(e) {
-  e.preventDefault();
-  var nameInput = byId('rk-customer-name');
-  var phoneInput = byId('rk-customer-phone');
-  var customerName = nameInput ? nameInput.value.trim() : '';
-  var phone = phoneInput ? phoneInput.value.trim() : '';
-
-  if (!customerName) {
-    showToast('Enter customer name (e.g., Balaji)');
-    return;
-  }
-
-  var btn = byId('rk-create-btn');
-  if (btn) btn.disabled = true;
-
-  fetch('/api/ruq-kar', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ customerName: customerName, phone: phone })
-  })
-  .then(function(res) {
-    if (!res.ok) throw new Error('Create failed');
-    return res.json();
-  })
-  .then(function(data) {
-    if (nameInput) nameInput.value = '';
-    if (phoneInput) phoneInput.value = '';
-    if (data.account && data.account._id) {
-      selectedRuqKarId = data.account._id;
-    }
-    showToast('Ruq_Kar ready for ' + customerName);
-    loadRuqKarAccounts();
-  })
-  .catch(function() {
-    var existing = ruqKarAccounts.find(function(a) {
-      return a.status === 'OPEN' && a.customerName.toLowerCase() === customerName.toLowerCase();
-    });
-    if (existing) {
-      if (phone) existing.phone = phone;
-      existing.updatedAt = new Date().toISOString();
-      selectedRuqKarId = existing._id;
-    } else {
-      var newAcc = {
-        _id: 'local_rk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        customerName: customerName,
-        phone: phone,
-        status: 'OPEN',
-        items: [],
-        totalAmount: 0,
-        totalQty: 0,
-        dateStr: getTodayIST(),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-      ruqKarAccounts.unshift(newAcc);
-      selectedRuqKarId = newAcc._id;
-    }
-    saveLocalRuqKar(ruqKarAccounts);
-    if (nameInput) nameInput.value = '';
-    if (phoneInput) phoneInput.value = '';
-    renderRuqKarUI();
-    showToast('Ruq_Kar saved locally for ' + customerName);
-  })
-  .finally(function() {
-    if (btn) btn.disabled = false;
-  });
+function closePaymentModal() {
+  pendingPayContext = null;
+  byId('pay-modal-backdrop').classList.remove('open');
 }
 
-function addItemToSelectedRuqKar(item) {
-  var acc = getSelectedRuqKarAccount();
-  if (!acc) {
-    showToast('Select or add a customer first (e.g., Balaji)');
-    return;
-  }
+function executeSaveWithPaymentMethod(method) {
+  var ctx = pendingPayContext;
+  closePaymentModal();
+  if (!ctx) return;
+  var mode = normalizeMode(method);
 
-  var updatedItems = (acc.items || []).map(function(i) { return Object.assign({}, i); });
-  var existing = updatedItems.find(function(i) {
-    return (i.itemId && i.itemId === item.id) || (i.name === item.name && Number(i.price) === Number(item.price));
-  });
-
-  if (existing) {
-    existing.qty += 1;
-    existing.subtotal = Math.max(0, (existing.price * existing.qty) - Number(existing.markdown || 0));
-  } else {
-    updatedItems.push({
-      itemId: item.id,
-      name: item.name,
-      price: item.price,
-      qty: 1,
-      markdown: 0,
-      subtotal: item.price
-    });
-  }
-
-  acc.items = updatedItems;
-  acc.updatedAt = new Date().toISOString();
-  recomputeAccountTotals(acc);
-  saveLocalRuqKar(ruqKarAccounts);
-  renderRuqKarUI();
-  showToast('Added ' + item.name + ' to ' + acc.customerName);
-
-  if (String(acc._id).indexOf('local_rk_') !== 0) {
-    fetch('/api/ruq-kar/' + acc._id + '/items', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: [{ itemId: item.id, name: item.name, price: item.price, qty: 1, markdown: 0 }]
-      })
-    })
-    .then(function(res) { return res.ok ? res.json() : null; })
-    .then(function(data) {
-      if (data && data.account) {
-        ruqKarAccounts = mergeAccountsWithLocal([data.account], ruqKarAccounts);
-        saveLocalRuqKar(ruqKarAccounts);
-        renderRuqKarUI();
-      }
-    })
-    .catch(function() {});
-  }
-}
-
-function adjustRuqKarItemQty(idx, delta) {
-  var acc = getSelectedRuqKarAccount();
-  if (!acc || !acc.items || !acc.items[idx]) return;
-
-  var target = acc.items[idx];
-  target.qty += delta;
-  if (target.qty <= 0) {
-    acc.items.splice(idx, 1);
-  } else {
-    var gross = target.price * target.qty;
-    if (target.markdown > gross) target.markdown = gross;
-    target.subtotal = Math.max(0, gross - target.markdown);
-  }
-
-  acc.updatedAt = new Date().toISOString();
-  recomputeAccountTotals(acc);
-  saveLocalRuqKar(ruqKarAccounts);
-  renderRuqKarUI();
-
-  if (String(acc._id).indexOf('local_rk_') !== 0) {
-    fetch('/api/ruq-kar/' + acc._id + '/items', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: acc.items })
-    })
-    .then(function(res) { return res.ok ? res.json() : null; })
-    .then(function(data) {
-      if (data && data.account) {
-        ruqKarAccounts = mergeAccountsWithLocal([data.account], ruqKarAccounts);
-        saveLocalRuqKar(ruqKarAccounts);
-        renderRuqKarUI();
-      }
-    })
-    .catch(function() {});
-  }
-}
-
-function settleSelectedRuqKarToLedger() {
-  var acc = getSelectedRuqKarAccount();
-  if (!acc) return;
-  recomputeAccountTotals(acc);
-  if (!acc.items || acc.items.length === 0 || acc.totalQty <= 0) {
-    showToast('No items to settle');
-    return;
-  }
-
-  var payloadItems = acc.items.map(function(i) {
-    return {
-      id: i.itemId || '',
-      name: i.name,
-      price: i.price,
-      qty: i.qty,
-      markdown: Number(i.markdown || 0),
-      subtotal: Number(i.subtotal || 0)
-    };
-  });
-
-  openPaymentModal({
-    source: 'RUQ_KAR',
-    account: acc,
-    payloadItems: payloadItems,
-    title: 'Settle ' + acc.customerName + ': ₹' + acc.totalAmount,
-    meta: 'Choose Online or Cash method before saving to Ledger'
-  });
-}
-
-function commitRuqKarSettlement(acc, payloadItems, paymentMethod) {
-  var settleBtn = byId('rk-settle-btn');
-  if (settleBtn) {
-    settleBtn.disabled = true;
-    settleBtn.textContent = 'Settling...';
-  }
-
-  var isLocalAcc = String(acc._id).indexOf('local_rk_') === 0;
-
-  function finishSettle() {
-    deductInventoryLocally(payloadItems);
-    ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
-    saveLocalRuqKar(ruqKarAccounts);
-    selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
-    renderRuqKarUI();
-    if (settleBtn) {
-      settleBtn.textContent = 'Settle to Ledger';
-      settleBtn.disabled = false;
-    }
-  }
-
-  if (!isLocalAcc) {
-    fetch('/api/ruq-kar/' + acc._id + '/settle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paymentMethod: paymentMethod })
-    })
-    .then(function(res) {
-      if (!res.ok) throw new Error('Settle failed');
-      return res.json();
-    })
-    .then(function() {
-      finishSettle();
-      showToast('Settled ' + acc.customerName + ' (' + paymentMethod + ')!');
-    })
-    .catch(function() {
-      fetch('/api/ledger', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: payloadItems, paymentMethod: paymentMethod })
-      }).catch(function() {
-        saveLocalEntry(payloadItems, paymentMethod);
-      });
-      finishSettle();
-      showToast('Added to Ledger (' + paymentMethod + ')!');
-    });
-  } else {
+  if (ctx.source === 'POS') {
+    var btn = byId('save-btn');
+    if (btn) btn.disabled = true;
     fetch('/api/ledger', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: payloadItems, paymentMethod: paymentMethod })
+      body: JSON.stringify({ items: ctx.items, paymentMethod: mode })
     })
-    .then(function(res) {
-      if (!res.ok) throw new Error('Ledger save failed');
-      return res.json();
-    })
+    .then(function(r) { if (!r.ok) throw new Error(); return r.json(); })
     .then(function() {
-      finishSettle();
-      showToast('Settled ' + acc.customerName + ' (' + paymentMethod + ')!');
+      deductInventoryLocally(ctx.items);
+      cart = {};
+      renderCart();
+      showToast((mode === 'ONLINE' ? 'UPI' : 'MeraGalla Cash') + ' Saved');
     })
     .catch(function() {
-      saveLocalEntry(payloadItems, paymentMethod);
-      finishSettle();
-      showToast('Added to local Ledger (' + paymentMethod + ')!');
+      var list = getLocal(STORAGE_KEY, []);
+      var tAmt = ctx.items.reduce(function(a, i) { return a + Number(i.subtotal || 0); }, 0);
+      var tQty = ctx.items.reduce(function(a, i) { return a + Number(i.qty || 0); }, 0);
+      list.unshift({
+        _id: 'local_' + Date.now(),
+        items: ctx.items,
+        paymentMethod: mode,
+        totalAmount: tAmt,
+        totalQty: tQty,
+        dateStr: getTodayIST(),
+        createdAt: new Date().toISOString()
+      });
+      setLocal(STORAGE_KEY, list);
+      deductInventoryLocally(ctx.items);
+      cart = {};
+      renderCart();
+      showToast('Saved Offline (' + mode + ')');
     });
+  } else if (ctx.source === 'RUQ_KAR') {
+    commitRuqKarSettlement(ctx.account, ctx.payloadItems, mode);
   }
 }
 
-function deleteSelectedRuqKarAccount() {
-  var acc = getSelectedRuqKarAccount();
-  if (!acc) return;
-  if (!confirm('Remove ' + acc.customerName + '\\'s Ruq_Kar tab without adding to Ledger?')) return;
-
-  var targetId = acc._id;
-  ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(targetId); });
-  saveLocalRuqKar(ruqKarAccounts);
-  selectedRuqKarId = ruqKarAccounts.length > 0 ? ruqKarAccounts[0]._id : null;
-  renderRuqKarUI();
-  showToast('Removed ' + acc.customerName);
-
-  if (String(targetId).indexOf('local_rk_') !== 0) {
-    fetch('/api/ruq-kar/' + targetId, { method: 'DELETE' }).catch(function() {});
-  }
-}
-
-function switchTab(tab) {
-  var map = {
-    'pos': { btn: 'tab-pos', view: 'pos-view' },
-    'inventory': { btn: 'tab-inventory', view: 'inventory-view' },
-    'ruq-kar': { btn: 'tab-ruq-kar', view: 'ruq-kar-view' },
-    'ledger': { btn: 'tab-ledger', view: 'ledger-view' },
-    'tally': { btn: 'tab-tally', view: 'tally-view' }
-  };
-
-  Object.keys(map).forEach(function(key) {
-    var btn = byId(map[key].btn);
-    var view = byId(map[key].view);
-    if (btn) btn.classList.remove('active');
-    if (view) view.classList.remove('active');
-  });
-
-  var active = map[tab] || map['pos'];
-  var activeBtn = byId(active.btn);
-  var activeView = byId(active.view);
-  if (activeBtn) activeBtn.classList.add('active');
-  if (activeView) activeView.classList.add('active');
-
-  if (tab === 'pos') {
-    renderMenu();
-  } else if (tab === 'inventory') {
-    loadInventory();
-  } else if (tab === 'ruq-kar') {
-    loadRuqKarAccounts();
-  } else if (tab === 'tally') {
-    loadTallySection();
-  } else if (tab === 'ledger') {
-    loadLedger();
-  }
-}
-
+// --- TALLY & CASH/UPI RECONCILIATION ---
 function getTallyDate() {
   var el = byId('tally-date');
   return (el && el.value) ? el.value : getTodayIST();
 }
 
-function recalculateTallyUI() {
-  var openingCash = parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0;
-  var cashCounted = parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0;
-  var upiReceived = parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0;
-  var expEl = byId('tally-expected-sales');
-  var expectedSales = parseFloat(expEl && expEl.getAttribute('data-val')) || 0;
-  var persEl = byId('tally-personal-exp-total');
-  var operEl = byId('tally-operational-exp-total');
-  var personalExp = parseFloat(persEl && persEl.getAttribute('data-val')) || 0;
-  var operationalExp = parseFloat(operEl && operEl.getAttribute('data-val')) || 0;
+function updateReconciliationVisuals() {
+  var opening = parseFloat(byId('tally-opening-cash').value) || 0;
+  var counted = parseFloat(byId('tally-cash-counted').value) || 0;
+  var actualUpi = parseFloat(byId('tally-upi-received').value) || 0;
 
-  var totalExpenses = personalExp + operationalExp;
-  var netCashCollection = cashCounted - openingCash;
-  var totalCollected = netCashCollection + upiReceived;
-  var netAfterExpenses = totalCollected - totalExpenses;
-  var diff = netAfterExpenses - expectedSales;
+  var expGalla = round2(opening + currentTallyState.cashSales - currentTallyState.cashExpenses - currentTallyState.cashPurchases);
+  var expUpi = round2(currentTallyState.upiSales - currentTallyState.upiExpenses - currentTallyState.upiPurchases);
 
-  setText('tally-net-cash', '₹' + netCashCollection.toFixed(2));
-  setText('tally-total-collected', '₹' + totalCollected.toFixed(2));
-  setText('tally-net-after-exp', '₹' + netAfterExpenses.toFixed(2));
+  currentTallyState.expectedMeraGalla = expGalla;
+  currentTallyState.expectedUpi = expUpi;
 
-  var diffEl = byId('tally-difference');
-  if (diffEl) {
-    var sign = diff > 0 ? '+' : '';
-    diffEl.textContent = sign + '₹' + diff.toFixed(2);
-    if (Math.abs(diff) < 0.01) {
-      diffEl.style.color = '#10b981';
-    } else if (diff > 0) {
-      diffEl.style.color = '#38bdf8';
+  var diffGalla = round2(counted - expGalla);
+  var diffUpi = round2(actualUpi - expUpi);
+
+  setText('rec-galla-exp', '₹' + fmtMoney(expGalla));
+  setText('rec-galla-act', '₹' + fmtMoney(counted));
+  setText('rec-upi-exp', '₹' + fmtMoney(expUpi));
+  setText('rec-upi-act', '₹' + fmtMoney(actualUpi));
+
+  setText('formula-galla', 'Open ₹' + fmtMoney(opening) + ' + Cash ₹' + fmtMoney(currentTallyState.cashSales) + ' − Out ₹' + fmtMoney(currentTallyState.cashExpenses + currentTallyState.cashPurchases));
+  setText('formula-upi', 'UPI Sales ₹' + fmtMoney(currentTallyState.upiSales) + ' − Out ₹' + fmtMoney(currentTallyState.upiExpenses + currentTallyState.upiPurchases));
+
+  var gallaBadge = byId('rec-galla-status');
+  if (gallaBadge) {
+    if (Math.abs(diffGalla) < 0.01) {
+      gallaBadge.textContent = 'MATCHED · ₹0';
+      gallaBadge.className = 'status-pill ok';
     } else {
-      diffEl.style.color = '#ef4444';
+      gallaBadge.textContent = (diffGalla > 0 ? '+₹' : '−₹') + fmtMoney(Math.abs(diffGalla));
+      gallaBadge.className = 'status-pill err';
     }
   }
+
+  var upiBadge = byId('rec-upi-status');
+  if (upiBadge) {
+    if (Math.abs(diffUpi) < 0.01) {
+      upiBadge.textContent = 'MATCHED · ₹0';
+      upiBadge.className = 'status-pill ok';
+    } else {
+      upiBadge.textContent = (diffUpi > 0 ? '+₹' : '−₹') + fmtMoney(Math.abs(diffUpi));
+      upiBadge.className = 'status-pill err';
+    }
+  }
+
+  // Visual Channel Split Bar
+  var totalSales = currentTallyState.cashSales + currentTallyState.upiSales;
+  var cashPct = totalSales > 0 ? Math.round((currentTallyState.cashSales / totalSales) * 100) : 50;
+  var upiPct = totalSales > 0 ? (100 - cashPct) : 50;
+  var barCash = byId('split-bar-cash');
+  var barUpi = byId('split-bar-upi');
+  if (barCash) barCash.style.width = cashPct + '%';
+  if (barUpi) barUpi.style.width = upiPct + '%';
+  setText('split-label-cash', 'MeraGalla ' + cashPct + '% (₹' + fmtMoney(currentTallyState.cashSales) + ')');
+  setText('split-label-upi', 'UPI ' + upiPct + '% (₹' + fmtMoney(currentTallyState.upiSales) + ')');
+}
+
+function autoMatchExpectedBalances() {
+  updateReconciliationVisuals();
+  byId('tally-cash-counted').value = fmtMoney(currentTallyState.expectedMeraGalla);
+  byId('tally-upi-received').value = fmtMoney(currentTallyState.expectedUpi);
+  updateReconciliationVisuals();
+  showToast('Matched MeraGalla & UPI to Exact Ledger!');
 }
 
 function renderExpenseLists(expenses) {
   var persList = (expenses || []).filter(function(e) { return e.expenseType === 'PERSONAL'; });
   var operList = (expenses || []).filter(function(e) { return e.expenseType === 'OPERATIONAL'; });
 
-  var persSum = persList.reduce(function(acc, e) { return acc + Number(e.amount || 0); }, 0);
-  var operSum = operList.reduce(function(acc, e) { return acc + Number(e.amount || 0); }, 0);
+  var persSum = persList.reduce(function(a, e) { return a + Number(e.amount || 0); }, 0);
+  var operSum = operList.reduce(function(a, e) { return a + Number(e.amount || 0); }, 0);
 
-  var persEl = byId('tally-personal-exp-total');
-  if (persEl) {
-    persEl.setAttribute('data-val', String(persSum));
-    persEl.textContent = '₹' + persSum.toFixed(2);
+  setText('tally-pers-sum', '₹' + fmtMoney(persSum));
+  setText('tally-oper-sum', '₹' + fmtMoney(operSum));
+
+  function buildRows(list, emptyMsg) {
+    if (list.length === 0) return '<tr><td colspan="4" class="empty-cell">' + emptyMsg + '</td></tr>';
+    return list.map(function(e) {
+      var mode = normalizeMode(e.payMode);
+      return '<tr>' +
+        '<td><strong>' + e.title + '</strong>' + (e.note ? ' <span class="muted">· ' + e.note + '</span>' : '') + '</td>' +
+        '<td><span class="mode-tag ' + (mode === 'ONLINE' ? 'upi' : 'cash') + '">' + (mode === 'ONLINE' ? 'UPI' : 'CASH') + '</span></td>' +
+        '<td class="red bold">₹' + fmtMoney(e.amount) + '</td>' +
+        '<td><button type="button" class="del-btn" data-exp-id="' + e._id + '">✕</button></td>' +
+      '</tr>';
+    }).join('');
   }
 
-  var operEl = byId('tally-operational-exp-total');
-  if (operEl) {
-    operEl.setAttribute('data-val', String(operSum));
-    operEl.textContent = '₹' + operSum.toFixed(2);
-  }
-
-  var persBody = byId('personal-expense-body');
-  if (persBody) {
-    if (persList.length === 0) {
-      persBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:14px;">No personal expenses for this date.</td></tr>';
-    } else {
-      persBody.innerHTML = persList.map(function(e) {
-        return '<tr>' +
-          '<td><strong>' + e.title + '</strong></td>' +
-          '<td><span class="pill">' + (e.payMode || 'CASH') + '</span></td>' +
-          '<td style="color:#94a3b8;">' + (e.note || '-') + '</td>' +
-          '<td style="color:#f87171;font-weight:700;">₹' + Number(e.amount || 0).toFixed(2) + '</td>' +
-          '<td><button type="button" class="del-btn" data-exp-id="' + e._id + '">Delete</button></td>' +
-        '</tr>';
-      }).join('');
-    }
-  }
-
-  var operBody = byId('operational-expense-body');
-  if (operBody) {
-    if (operList.length === 0) {
-      operBody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:14px;">No operational expenses for this date.</td></tr>';
-    } else {
-      operBody.innerHTML = operList.map(function(e) {
-        return '<tr>' +
-          '<td><strong>' + e.title + '</strong></td>' +
-          '<td><span class="pill">' + (e.payMode || 'CASH') + '</span></td>' +
-          '<td style="color:#94a3b8;">' + (e.note || '-') + '</td>' +
-          '<td style="color:#fb923c;font-weight:700;">₹' + Number(e.amount || 0).toFixed(2) + '</td>' +
-          '<td><button type="button" class="del-btn" data-exp-id="' + e._id + '">Delete</button></td>' +
-        '</tr>';
-      }).join('');
-    }
-  }
-
-  recalculateTallyUI();
-}
-
-function loadTallyExpenses() {
-  var dateStr = getTallyDate();
-  var localExps = getLocalExpenses().filter(function(e) { return e.dateStr === dateStr; });
-  renderExpenseLists(localExps);
-
-  fetch('/api/expenses?date=' + encodeURIComponent(dateStr))
-    .then(function(res) { return res.ok ? res.json() : { expenses: [] }; })
-    .then(function(data) {
-      var serverExps = data.expenses || [];
-      var combined = serverExps.concat(localExps);
-      renderExpenseLists(combined);
-    })
-    .catch(function() {
-      renderExpenseLists(localExps);
-    });
-}
-
-function addExpenseEntry(expenseType, titleInputId, amtInputId, modeSelectId, noteInputId, btnId) {
-  var titleEl = byId(titleInputId);
-  var amtEl = byId(amtInputId);
-  var modeEl = byId(modeSelectId);
-  var noteEl = byId(noteInputId);
-  var btnEl = byId(btnId);
-
-  var title = titleEl ? titleEl.value.trim() : '';
-  var amount = amtEl ? parseFloat(amtEl.value) : NaN;
-  var payMode = modeEl ? modeEl.value : 'CASH';
-  var note = noteEl ? noteEl.value.trim() : '';
-  var dateStr = getTallyDate();
-
-  if (!title || isNaN(amount) || amount <= 0) {
-    showToast('Enter description & valid amount');
-    return;
-  }
-
-  if (btnEl) btnEl.disabled = true;
-
-  var payload = {
-    expenseType: expenseType,
-    title: title,
-    amount: amount,
-    payMode: payMode,
-    note: note,
-    dateStr: dateStr
-  };
-
-  fetch('/api/expenses', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  })
-  .then(function(res) {
-    if (!res.ok) throw new Error('Expense save failed');
-    return res.json();
-  })
-  .then(function() {
-    if (titleEl) titleEl.value = '';
-    if (amtEl) amtEl.value = '';
-    if (noteEl) noteEl.value = '';
-    showToast((expenseType === 'PERSONAL' ? 'Personal' : 'Operational') + ' expense saved & deducted from Profit!');
-    loadTallyExpenses();
-  })
-  .catch(function() {
-    saveLocalExpense(payload);
-    if (titleEl) titleEl.value = '';
-    if (amtEl) amtEl.value = '';
-    if (noteEl) noteEl.value = '';
-    showToast('Saved expense locally & deducted from Profit');
-    loadTallyExpenses();
-  })
-  .finally(function() {
-    if (btnEl) btnEl.disabled = false;
-  });
+  byId('personal-expense-body').innerHTML = buildRows(persList, 'None');
+  byId('operational-expense-body').innerHTML = buildRows(operList, 'None');
 }
 
 function loadTallySection() {
   var dateStr = getTallyDate();
-  var localEntries = getLocalEntries().filter(function(e) { return e.dateStr === dateStr; });
-  var localSalesSum = localEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);
+  var localSales = getLocal(STORAGE_KEY, []).filter(function(e) { return e.dateStr === dateStr; });
+  var localPurchases = getLocal(PURCHASE_STORAGE_KEY, []).filter(function(p) { return p.dateStr === dateStr; });
+  var localExpenses = getLocal(EXPENSE_STORAGE_KEY, []).filter(function(ex) { return ex.dateStr === dateStr; });
+  var localTally = getLocal(TALLY_STORAGE_KEY, {})[dateStr] || null;
 
-  fetch('/api/ledger?date=' + encodeURIComponent(dateStr))
-    .then(function(res) { return res.ok ? res.json() : { entries: [] }; })
-    .then(function(data) {
-      var serverEntries = data.entries || [];
-      var serverSalesSum = serverEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);
-      var totalSales = serverSalesSum + localSalesSum;
-      var expEl = byId('tally-expected-sales');
-      if (expEl) {
-        expEl.setAttribute('data-val', String(totalSales));
-        expEl.textContent = '₹' + totalSales.toFixed(2);
-      }
-      recalculateTallyUI();
-    })
-    .catch(function() {
-      var expEl = byId('tally-expected-sales');
-      if (expEl) {
-        expEl.setAttribute('data-val', String(localSalesSum));
-        expEl.textContent = '₹' + localSalesSum.toFixed(2);
-      }
-      recalculateTallyUI();
+  Promise.all([
+    fetch('/api/ledger?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { entries: [] }; }).catch(function() { return { entries: [] }; }),
+    fetch('/api/purchases?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { purchases: [] }; }).catch(function() { return { purchases: [] }; }),
+    fetch('/api/expenses?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { expenses: [] }; }).catch(function() { return { expenses: [] }; }),
+    fetch('/api/tally?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { tally: null }; }).catch(function() { return { tally: null }; })
+  ]).then(function(results) {
+    var allSales = dedupeById(results[0].entries, localSales);
+    var allPurchases = dedupeById(results[1].purchases, localPurchases);
+    var allExpenses = dedupeById(results[2].expenses, localExpenses);
+    var tallyDoc = results[3].tally || localTally;
+
+    var cSales = 0, uSales = 0;
+    allSales.forEach(function(s) {
+      if (normalizeMode(s.paymentMethod) === 'ONLINE') uSales += Number(s.totalAmount || 0);
+      else cSales += Number(s.totalAmount || 0);
     });
 
-  var localMap = getLocalTallyMap();
-  var fallbackTally = localMap[dateStr] || null;
-
-  fetch('/api/tally?date=' + encodeURIComponent(dateStr))
-    .then(function(res) { return res.ok ? res.json() : { tally: null }; })
-    .then(function(data) {
-      var t = data.tally || fallbackTally;
-      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = t ? (t.openingCash || 0) : '';
-      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = t ? (t.cashCounted || 0) : '';
-      if (byId('tally-upi-received')) byId('tally-upi-received').value = t ? (t.upiReceived || 0) : '';
-      if (byId('tally-note')) byId('tally-note').value = t ? (t.note || '') : '';
-      loadTallyExpenses();
-    })
-    .catch(function() {
-      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = fallbackTally ? (fallbackTally.openingCash || 0) : '';
-      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = fallbackTally ? (fallbackTally.cashCounted || 0) : '';
-      if (byId('tally-upi-received')) byId('tally-upi-received').value = fallbackTally ? (fallbackTally.upiReceived || 0) : '';
-      if (byId('tally-note')) byId('tally-note').value = fallbackTally ? (fallbackTally.note || '') : '';
-      loadTallyExpenses();
+    var cPur = 0, uPur = 0;
+    allPurchases.forEach(function(p) {
+      if (normalizeMode(p.payMode) === 'ONLINE') uPur += Number(p.amount || 0);
+      else cPur += Number(p.amount || 0);
     });
-}
 
-function saveTallySection(e) {
-  e.preventDefault();
-  var dateStr = getTallyDate();
-  var payload = {
-    dateStr: dateStr,
-    openingCash: parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0,
-    cashCounted: parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0,
-    upiReceived: parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0,
-    note: byId('tally-note') ? byId('tally-note').value.trim() : ''
-  };
+    var cExp = 0, uExp = 0;
+    allExpenses.forEach(function(ex) {
+      if (normalizeMode(ex.payMode) === 'ONLINE') uExp += Number(ex.amount || 0);
+      else cExp += Number(ex.amount || 0);
+    });
 
-  var btn = byId('tally-save-btn');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Saving...';
-  }
+    currentTallyState.cashSales = round2(cSales);
+    currentTallyState.upiSales = round2(uSales);
+    currentTallyState.cashPurchases = round2(cPur);
+    currentTallyState.upiPurchases = round2(uPur);
+    currentTallyState.cashExpenses = round2(cExp);
+    currentTallyState.upiExpenses = round2(uExp);
 
-  fetch('/api/tally', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  })
-  .then(function(res) {
-    if (!res.ok) throw new Error('Tally save failed');
-    return res.json();
-  })
-  .then(function() {
-    saveLocalTally(dateStr, payload);
-    showToast('Cash/UPI Tally saved!');
-    recalculateTallyUI();
-  })
-  .catch(function() {
-    saveLocalTally(dateStr, payload);
-    showToast('Saved Tally locally');
-    recalculateTallyUI();
-  })
-  .finally(function() {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'Save Tally';
-    }
+    byId('tally-opening-cash').value = tallyDoc ? tallyDoc.openingCash : 0;
+    byId('tally-cash-counted').value = tallyDoc ? tallyDoc.cashCounted : 0;
+    byId('tally-upi-received').value = tallyDoc ? tallyDoc.upiReceived : 0;
+    byId('tally-note').value = tallyDoc ? (tallyDoc.note || '') : '';
+
+    renderExpenseLists(allExpenses);
+    updateReconciliationVisuals();
   });
 }
 
-function resetFilters() {
-  if (byId('filter-date')) byId('filter-date').value = '';
-  if (byId('filter-from-time')) byId('filter-from-time').value = '';
-  if (byId('filter-to-time')) byId('filter-to-time').value = '';
-  loadLedger();
-}
-
-function renderLedgerRows(entries) {
-  var totalRevenue = 0;
-  var totalQty = 0;
-  var tbody = byId('ledger-body');
-
-  if (tbody) {
-    if (!entries || entries.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:24px;">No entries found for this period.</td></tr>';
-    } else {
-      tbody.innerHTML = entries.map(function(entry) {
-        totalRevenue += Number(entry.totalAmount || 0);
-        totalQty += Number(entry.totalQty || 0);
-        var pm = (entry.paymentMethod || 'CASH').toUpperCase();
-        var pmBadge = pm === 'ONLINE'
-          ? '<span class="pay-badge online">ONLINE</span>'
-          : '<span class="pay-badge cash">CASH</span>';
-
-        var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {
-          timeZone: 'Asia/Kolkata',
-          day: '2-digit',
-          month: 'short',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: true
-        });
-
-        var pills = (entry.items || []).map(function(i) {
-          var md = Number(i.markdown || 0);
-          var mdBadge = md > 0 ? (' <strong style="color:#fbbf24;">(-₹' + md + ' MD)</strong>') : '';
-          return '<span class="pill">' + i.name + ' ₹' + i.price + ' × ' + i.qty + mdBadge + ' = ₹' + i.subtotal + '</span>';
-        }).join('');
-
-        return '<tr>' +
-          '<td style="white-space:nowrap;">' + timeStr + '</td>' +
-          '<td>' + pmBadge + '</td>' +
-          '<td><div class="item-pills">' + pills + '</div></td>' +
-          '<td><strong>' + entry.totalQty + '</strong></td>' +
-          '<td style="color:#f59e0b;font-weight:700;">₹' + entry.totalAmount + '</td>' +
-          '<td><button type="button" class="del-btn" data-id="' + entry._id + '">Delete</button></td>' +
-        '</tr>';
-      }).join('');
-    }
-  }
-
-  var billCount = entries ? entries.length : 0;
-  var abv = billCount > 0 ? (totalRevenue / billCount).toFixed(2) : '0.00';
-  var upt = billCount > 0 ? (totalQty / billCount).toFixed(2) : '0.00';
-
-  setText('stat-entries', String(billCount));
-  setText('stat-qty', String(totalQty));
-  setText('stat-revenue', String(totalRevenue));
-  setText('stat-abv', String(abv));
-  setText('stat-upt', String(upt));
-}
-
-function applyGrowthStat(elId, obj) {
-  var el = byId(elId);
-  if (!el || !obj) return;
-  el.textContent = obj.label;
-  if (obj.status === 'Up') el.style.color = '#10b981';
-  else if (obj.status === 'Down') el.style.color = '#ef4444';
-  else el.style.color = '#94a3b8';
-}
-
-function applyProfitStat(elId, netProfit) {
-  var el = byId(elId);
-  if (!el) return;
-  var val = Math.round(Number(netProfit || 0) * 100) / 100;
-  var sign = val > 0 ? '+' : '';
-  el.textContent = sign + '₹' + val;
-  if (val > 0) el.style.color = '#10b981';
-  else if (val < 0) el.style.color = '#ef4444';
-  else el.style.color = '#94a3b8';
-}
-
-function loadGrowthAndProfit(combinedSales) {
-  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
-  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
-  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
-  var anchorDate = dateVal || getTodayIST();
-  var monSunWeek = getMonSunWeekRangeClient(anchorDate);
-
-  var localExpsAll = getLocalExpenses();
-  var filteredLocalExps = localExpsAll.filter(function(ex) {
-    if (dateVal && ex.dateStr !== dateVal) return false;
-    return true;
-  });
-
-  fetch('/api/ledger/growth' + buildFilterQuery())
-    .then(function(res) {
-      if (!res.ok) throw new Error('Growth fetch failed');
-      return res.json();
-    })
-    .then(function(data) {
-      applyGrowthStat('stat-growth-sdlw', data.sameDayLastWeek);
-      applyGrowthStat('stat-growth-lw', data.lastWeek);
-      applyGrowthStat('stat-growth-lm', data.lastMonth);
-
-      var localSales = getLocalEntries().filter(function(e) {
-        var hhmm = getISTTimeHHMM(e.createdAt);
-        if (fromTime && hhmm < fromTime) return false;
-        if (toTime && hhmm > toTime) return false;
-        return true;
-      });
-      var localPur = getLocalPurchases();
-      var curM = shiftDateStrClient(anchorDate, -29);
-
-      var addLocalSalesD = 0, addLocalSalesW = 0, addLocalSalesM = 0;
-      localSales.forEach(function(e) {
-        var d = e.dateStr;
-        var a = Number(e.totalAmount || 0);
-        if (d === anchorDate) addLocalSalesD += a;
-        if (d >= monSunWeek.start && d <= monSunWeek.end) addLocalSalesW += a;
-        if (d >= curM && d <= anchorDate) addLocalSalesM += a;
-      });
-
-      var addLocalPurD = 0, addLocalPurW = 0, addLocalPurM = 0;
-      localPur.forEach(function(p) {
-        var d = p.dateStr;
-        var a = Number(p.amount || 0);
-        if (d === anchorDate) addLocalPurD += a;
-        if (d >= monSunWeek.start && d <= monSunWeek.end) addLocalPurW += a;
-        if (d >= curM && d <= anchorDate) addLocalPurM += a;
-      });
-
-      var addLocalPersD = 0, addLocalOperD = 0;
-      var addLocalPersW = 0, addLocalOperW = 0;
-      var addLocalPersM = 0, addLocalOperM = 0;
-
-      localExpsAll.forEach(function(ex) {
-        var d = ex.dateStr;
-        var a = Number(ex.amount || 0);
-        var isPers = String(ex.expenseType || '').toUpperCase() === 'PERSONAL';
-        if (d === anchorDate) {
-          if (isPers) addLocalPersD += a;
-          else addLocalOperD += a;
-        }
-        if (d >= monSunWeek.start && d <= monSunWeek.end) {
-          if (isPers) addLocalPersW += a;
-          else addLocalOperW += a;
-        }
-        if (d >= curM && d <= anchorDate) {
-          if (isPers) addLocalPersM += a;
-          else addLocalOperM += a;
-        }
-      });
-
-      var serverPersD = (data.profit && data.profit.daily && data.profit.daily.personalExpenses) || 0;
-      var serverOperD = (data.profit && data.profit.daily && data.profit.daily.operationalExpenses) || 0;
-
-      var dProfit = ((data.profit && data.profit.daily && data.profit.daily.netProfit) || 0) + addLocalSalesD - addLocalPurD - (addLocalPersD + addLocalOperD);
-      var wProfit = ((data.profit && data.profit.weekly && data.profit.weekly.netProfit) || 0) + addLocalSalesW - addLocalPurW - (addLocalPersW + addLocalOperW);
-      var mProfit = ((data.profit && data.profit.monthly && data.profit.monthly.netProfit) || 0) + addLocalSalesM - addLocalPurM - (addLocalPersM + addLocalOperM);
-
-      if (dateVal) {
-        setText('stat-ledger-pers-exp', String(Math.round((serverPersD + addLocalPersD) * 100) / 100));
-        setText('stat-ledger-oper-exp', String(Math.round((serverOperD + addLocalOperD) * 100) / 100));
-      } else {
-        var serverPersM = (data.profit && data.profit.monthly && data.profit.monthly.personalExpenses) || 0;
-        var serverOperM = (data.profit && data.profit.monthly && data.profit.monthly.operationalExpenses) || 0;
-        setText('stat-ledger-pers-exp', String(Math.round((serverPersM + addLocalPersM) * 100) / 100));
-        setText('stat-ledger-oper-exp', String(Math.round((serverOperM + addLocalOperM) * 100) / 100));
-      }
-
-      applyProfitStat('stat-profit-daily', dProfit);
-      applyProfitStat('stat-profit-weekly', wProfit);
-      applyProfitStat('stat-profit-monthly', mProfit);
-    })
-    .catch(function() {
-      var salesList = combinedSales || getLocalEntries();
-      var purList = getLocalPurchases();
-      var sdlwDate = shiftDateStrClient(anchorDate, -7);
-      var prevWS = shiftDateStrClient(monSunWeek.start, -7);
-      var prevWE = shiftDateStrClient(monSunWeek.end, -7);
-      var curM = shiftDateStrClient(anchorDate, -29);
-      var prevMS = shiftDateStrClient(anchorDate, -59);
-      var prevME = shiftDateStrClient(anchorDate, -30);
-
-      var cD = 0, pD = 0, cW = 0, pW = 0, cM = 0, pM = 0;
-      salesList.forEach(function(e) {
-        var hhmm = getISTTimeHHMM(e.createdAt);
-        if (fromTime && hhmm < fromTime) return;
-        if (toTime && hhmm > toTime) return;
-        var d = e.dateStr;
-        var a = Number(e.totalAmount || 0);
-        if (d === anchorDate) cD += a;
-        if (d === sdlwDate) pD += a;
-        if (d >= monSunWeek.start && d <= monSunWeek.end) cW += a;
-        if (d >= prevWS && d <= prevWE) pW += a;
-        if (d >= curM && d <= anchorDate) cM += a;
-        if (d >= prevMS && d <= prevME) pM += a;
-      });
-
-      var purD = 0, purW = 0, purM = 0;
-      purList.forEach(function(p) {
-        var d = p.dateStr;
-        var a = Number(p.amount || 0);
-        if (d === anchorDate) purD += a;
-        if (d >= monSunWeek.start && d <= monSunWeek.end) purW += a;
-        if (d >= curM && d <= anchorDate) purM += a;
-      });
-
-      var expPersD = 0, expOperD = 0, expW = 0, expM = 0;
-      localExpsAll.forEach(function(ex) {
-        var d = ex.dateStr;
-        var a = Number(ex.amount || 0);
-        var isPers = String(ex.expenseType || '').toUpperCase() === 'PERSONAL';
-        if (d === anchorDate) {
-          if (isPers) expPersD += a;
-          else expOperD += a;
-        }
-        if (d >= monSunWeek.start && d <= monSunWeek.end) expW += a;
-        if (d >= curM && d <= anchorDate) expM += a;
-      });
-
-      var totPersDisp = 0, totOperDisp = 0;
-      filteredLocalExps.forEach(function(ex) {
-        var a = Number(ex.amount || 0);
-        if (String(ex.expenseType || '').toUpperCase() === 'PERSONAL') totPersDisp += a;
-        else totOperDisp += a;
-      });
-
-      setText('stat-ledger-pers-exp', String(Math.round(totPersDisp * 100) / 100));
-      setText('stat-ledger-oper-exp', String(Math.round(totOperDisp * 100) / 100));
-
-      applyGrowthStat('stat-growth-sdlw', calcGrowthClient(cD, pD));
-      applyGrowthStat('stat-growth-lw', calcGrowthClient(cW, pW));
-      applyGrowthStat('stat-growth-lm', calcGrowthClient(cM, pM));
-      applyProfitStat('stat-profit-daily', cD - purD - (expPersD + expOperD));
-      applyProfitStat('stat-profit-weekly', cW - purW - expW);
-      applyProfitStat('stat-profit-monthly', cM - purM - expM);
-    });
-}
-
-function renderPurchaseRows(purchases) {
-  var tbody = byId('purchase-body');
-  var totalPur = 0;
-
-  if (tbody) {
-    if (!purchases || purchases.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:18px;">No purchases recorded for this period.</td></tr>';
-    } else {
-      tbody.innerHTML = purchases.map(function(p) {
-        var amt = Number(p.amount || 0);
-        var qty = Number(p.qty || 1);
-        totalPur += amt;
-        return '<tr>' +
-          '<td style="white-space:nowrap;">' + p.dateStr + '</td>' +
-          '<td><strong>' + p.rawName + '</strong></td>' +
-          '<td><strong>' + qty + '</strong></td>' +
-          '<td style="color:#94a3b8;">' + (p.note || '-') + '</td>' +
-          '<td style="color:#f87171;font-weight:700;">₹' + amt + '</td>' +
-          '<td><button type="button" class="del-btn" data-pur-id="' + p._id + '">Delete</button></td>' +
-        '</tr>';
-      }).join('');
-    }
-  }
-
-  setText('stat-purchases', String(totalPur));
-}
-
-function loadPurchases() {
-  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
-  var query = dateVal ? ('?date=' + encodeURIComponent(dateVal)) : '';
-
-  var localPur = getLocalPurchases().filter(function(p) {
-    if (dateVal && p.dateStr !== dateVal) return false;
-    return true;
-  });
-
-  fetch('/api/purchases' + query)
-    .then(function(res) {
-      if (!res.ok) throw new Error('Purchase fetch failed');
-      return res.json();
-    })
-    .then(function(data) {
-      var serverPur = data.purchases || [];
-      var combined = serverPur.concat(localPur);
-      combined.sort(function(a, b) {
-        return new Date(b.createdAt) - new Date(a.createdAt);
-      });
-      renderPurchaseRows(combined);
-    })
-    .catch(function() {
-      renderPurchaseRows(localPur);
-    });
-}
-
-function addPurchaseEntry(e) {
-  e.preventDefault();
-  var selectEl = byId('pur-product-select');
-  var qtyEl = byId('pur-qty');
-  var amtInput = byId('pur-amount');
-  var noteInput = byId('pur-note');
-  var dateInput = byId('pur-date');
-
-  var selectedId = selectEl ? selectEl.value : '';
-  var menuObj = MENU_ITEMS.find(function(m) { return m.id === selectedId; });
-  var qty = qtyEl ? parseInt(qtyEl.value, 10) : NaN;
-  var amount = amtInput ? parseFloat(amtInput.value) : NaN;
-  var note = noteInput ? noteInput.value.trim() : '';
-  var dateStr = (dateInput && dateInput.value) || (byId('filter-date') && byId('filter-date').value) || getTodayIST();
-
-  if (!menuObj || isNaN(qty) || qty <= 0 || isNaN(amount) || amount <= 0) {
-    showToast('Select product, Qty & valid amount');
-    return;
-  }
-
-  var btn = byId('pur-add-btn');
-  if (btn) btn.disabled = true;
-
-  var payload = {
-    product: menuObj.id,
-    rawName: menuObj.name,
-    price: menuObj.price,
-    qty: qty,
-    amount: amount,
-    note: note,
-    dateStr: dateStr
-  };
-
-  fetch('/api/purchases', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  })
-  .then(function(res) {
-    if (!res.ok) throw new Error('Save failed');
-    return res.json();
-  })
-  .then(function(data) {
-    if (data && data.inventoryItem) {
-      inventoryItems = mergeInventoryWithLocal([data.inventoryItem], inventoryItems);
-      saveLocalInventory(inventoryItems);
-      renderInventoryUI();
-      renderMenu();
-      renderRuqKarMenu();
-    } else {
-      addInventoryLocally(menuObj.id, menuObj.name, menuObj.price, qty, note, dateStr);
-    }
-    if (qtyEl) qtyEl.value = '';
-    if (amtInput) amtInput.value = '';
-    if (noteInput) noteInput.value = '';
-    showToast('Purchase saved & +' + qty + ' ' + menuObj.name + ' added to Inventory!');
-    loadLedger();
-  })
-  .catch(function() {
-    saveLocalPurchase(menuObj.name, qty, amount, note, dateStr, menuObj.id);
-    addInventoryLocally(menuObj.id, menuObj.name, menuObj.price, qty, note, dateStr);
-    if (qtyEl) qtyEl.value = '';
-    if (amtInput) amtInput.value = '';
-    if (noteInput) noteInput.value = '';
-    showToast('Saved purchase locally & added +' + qty + ' to Inventory');
-    loadLedger();
-  })
-  .finally(function() {
-    if (btn) btn.disabled = false;
-  });
-}
-
+// --- LEDGER ---
 function buildFilterQuery() {
-  var params = [];
-  var dateVal = byId('filter-date') ? byId('filter-date').value : '';
-  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
-  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
-
-  if (dateVal) params.push('date=' + encodeURIComponent(dateVal));
-  if (fromTime) params.push('fromTime=' + encodeURIComponent(fromTime));
-  if (toTime) params.push('toTime=' + encodeURIComponent(toTime));
-
-  return params.length > 0 ? '?' + params.join('&') : '';
+  var p = [];
+  var d = byId('filter-date') ? byId('filter-date').value : '';
+  var f = byId('filter-from-time') ? byId('filter-from-time').value : '';
+  var t = byId('filter-to-time') ? byId('filter-to-time').value : '';
+  if (d) p.push('date=' + encodeURIComponent(d));
+  if (f) p.push('fromTime=' + encodeURIComponent(f));
+  if (t) p.push('toTime=' + encodeURIComponent(t));
+  return p.length ? '?' + p.join('&') : '';
 }
 
 function loadLedger() {
   var dateVal = byId('filter-date') ? byId('filter-date').value : '';
   var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';
   var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';
-  var url = '/api/ledger' + buildFilterQuery();
 
-  var localEntries = getLocalEntries().filter(function(e) {
+  var localEntries = getLocal(STORAGE_KEY, []).filter(function(e) {
     if (dateVal && e.dateStr !== dateVal) return false;
     var hhmm = getISTTimeHHMM(e.createdAt);
     if (fromTime && hhmm < fromTime) return false;
@@ -3407,275 +1885,553 @@ function loadLedger() {
     return true;
   });
 
-  fetch(url)
-    .then(function(res) {
-      if (!res.ok) throw new Error('Fetch failed');
-      return res.json();
-    })
+  fetch('/api/ledger' + buildFilterQuery())
+    .then(function(r) { return r.ok ? r.json() : { entries: [] }; })
+    .catch(function() { return { entries: [] }; })
     .then(function(data) {
-      var serverEntries = data.entries || [];
-      var combined = serverEntries.concat(localEntries);
-      combined.sort(function(a, b) {
-        return new Date(b.createdAt) - new Date(a.createdAt);
-      });
+      var combined = dedupeById(data.entries, localEntries);
       renderLedgerRows(combined);
-      loadGrowthAndProfit(combined);
-    })
-    .catch(function() {
-      renderLedgerRows(localEntries);
-      loadGrowthAndProfit(localEntries);
     });
 
-  loadPurchases();
+  var pQuery = dateVal ? ('?date=' + encodeURIComponent(dateVal)) : '';
+  var localPur = getLocal(PURCHASE_STORAGE_KEY, []).filter(function(p) { return !dateVal || p.dateStr === dateVal; });
+
+  fetch('/api/purchases' + pQuery)
+    .then(function(r) { return r.ok ? r.json() : { purchases: [] }; })
+    .catch(function() { return { purchases: [] }; })
+    .then(function(data) {
+      var combinedPur = dedupeById(data.purchases, localPur);
+      renderPurchaseRows(combinedPur);
+    });
+
+  fetch('/api/ledger/growth' + buildFilterQuery())
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(g) {
+      if (!g) return;
+      var dP = g.profit.daily.netProfit;
+      var wP = g.profit.weekly.netProfit;
+      var mP = g.profit.monthly.netProfit;
+      setText('stat-profit-daily', (dP >= 0 ? '+₹' : '−₹') + fmtMoney(Math.abs(dP)));
+      setText('stat-profit-weekly', (wP >= 0 ? '+₹' : '−₹') + fmtMoney(Math.abs(wP)));
+      setText('stat-profit-monthly', (mP >= 0 ? '+₹' : '−₹') + fmtMoney(Math.abs(mP)));
+      setText('stat-growth-lw', g.lastWeek.label);
+    }).catch(function() {});
 }
 
-function exportExcel() {
-  var url = '/api/ledger/export' + buildFilterQuery();
-  var btn = byId('export-excel-btn');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Exporting...';
-  }
-  showToast('Preparing Excel...');
+function renderLedgerRows(entries) {
+  var totalRev = 0, totalQty = 0, cashSum = 0, upiSum = 0;
+  var tbody = byId('ledger-body');
 
-  fetch(url)
-    .then(function(res) {
-      if (!res.ok) {
-        return res.json().catch(function() { return {}; }).then(function(err) {
-          throw new Error(err.error || ('Export failed (' + res.status + ')'));
-        });
-      }
-      return res.blob();
-    })
-    .then(function(blob) {
-      var dateVal = (byId('filter-date') && byId('filter-date').value) || 'All';
-      var downloadUrl = window.URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = downloadUrl;
-      a.download = 'Sales_Ledger_' + dateVal + '.xlsx';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function() {
-        window.URL.revokeObjectURL(downloadUrl);
-      }, 1000);
-      showToast('Excel downloaded!');
-    })
-    .catch(function(err) {
-      showToast(err.message || 'Excel export failed');
-    })
-    .finally(function() {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Export Excel (.xlsx)';
-      }
-    });
+  if (!entries || entries.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No sales in selected period</td></tr>';
+  } else {
+    tbody.innerHTML = entries.map(function(entry) {
+      var amt = Number(entry.totalAmount || 0);
+      totalRev += amt;
+      totalQty += Number(entry.totalQty || 0);
+      var mode = normalizeMode(entry.paymentMethod);
+      if (mode === 'ONLINE') upiSum += amt;
+      else cashSum += amt;
+
+      var timeStr = new Date(entry.createdAt).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true
+      });
+      var pills = (entry.items || []).map(function(i) {
+        return '<span class="item-chip">' + i.name + ' ×' + i.qty + '</span>';
+      }).join('');
+
+      return '<tr>' +
+        '<td class="nowrap">' + timeStr + '</td>' +
+        '<td><span class="mode-tag ' + (mode === 'ONLINE' ? 'upi' : 'cash') + '">' + (mode === 'ONLINE' ? 'UPI' : 'CASH') + '</span></td>' +
+        '<td><div class="chip-wrap">' + pills + '</div></td>' +
+        '<td>' + entry.totalQty + '</td>' +
+        '<td class="bold">₹' + fmtMoney(amt) + '</td>' +
+        '<td><button type="button" class="del-btn" data-id="' + entry._id + '">✕</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  setText('stat-entries', String(entries.length));
+  setText('stat-qty', String(totalQty));
+  setText('stat-revenue', '₹' + fmtMoney(totalRev));
+  setText('stat-ledger-cash', '₹' + fmtMoney(cashSum));
+  setText('stat-ledger-upi', '₹' + fmtMoney(upiSum));
+  setText('stat-abv', '₹' + (entries.length ? fmtMoney(totalRev / entries.length) : '0'));
+}
+
+function renderPurchaseRows(purchases) {
+  var tbody = byId('purchase-body');
+  var total = 0;
+  if (!purchases || purchases.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No purchases</td></tr>';
+  } else {
+    tbody.innerHTML = purchases.map(function(p) {
+      var amt = Number(p.amount || 0);
+      var mode = normalizeMode(p.payMode);
+      total += amt;
+      return '<tr>' +
+        '<td class="nowrap">' + p.dateStr + '</td>' +
+        '<td><strong>' + p.rawName + '</strong></td>' +
+        '<td>' + (p.qty || 1) + '</td>' +
+        '<td><span class="mode-tag ' + (mode === 'ONLINE' ? 'upi' : 'cash') + '">' + (mode === 'ONLINE' ? 'UPI' : 'CASH') + '</span></td>' +
+        '<td class="red bold">₹' + fmtMoney(amt) + '</td>' +
+        '<td><button type="button" class="del-btn" data-pur-id="' + p._id + '">✕</button></td>' +
+      '</tr>';
+    }).join('');
+  }
+  setText('stat-purchases', '₹' + fmtMoney(total));
+}
+
+// --- RUQ_KAR ---
+function getSelectedRuqKarAccount() {
+  return ruqKarAccounts.find(function(a) { return String(a._id) === String(selectedRuqKarId); }) || null;
+}
+
+function renderRuqKarUI() {
+  var open = ruqKarAccounts.filter(function(a) { return a.status === 'OPEN'; });
+  if (!selectedRuqKarId && open.length) selectedRuqKarId = open[0]._id;
+
+  var due = open.reduce(function(s, a) { return s + Number(a.totalAmount || 0); }, 0);
+  setText('rk-stat-customers', String(open.length));
+  setText('rk-stat-due', '₹' + fmtMoney(due));
+
+  var chips = byId('rk-customer-chips');
+  chips.innerHTML = open.length ? open.map(function(acc) {
+    var sel = String(acc._id) === String(selectedRuqKarId);
+    return '<button type="button" class="rk-pill ' + (sel ? 'active' : '') + '" data-rk-id="' + acc._id + '">' +
+      acc.customerName + ' <b>₹' + fmtMoney(acc.totalAmount) + '</b>' +
+    '</button>';
+  }).join('') : '<span class="muted">No active credit accounts</span>';
+
+  var active = getSelectedRuqKarAccount();
+  var box = byId('rk-active-items');
+  if (!active) {
+    setText('rk-active-title', 'Select Account');
+    box.innerHTML = '<div class="empty-box">Select or create account</div>';
+    setText('rk-active-total', '0');
+    byId('rk-settle-btn').disabled = true;
+    byId('rk-delete-acc-btn').disabled = true;
+    return;
+  }
+
+  setText('rk-active-title', active.customerName);
+  byId('rk-delete-acc-btn').disabled = false;
+  if (!active.items || !active.items.length) {
+    box.innerHTML = '<div class="empty-box">Tap items to add</div>';
+    setText('rk-active-total', '0');
+    byId('rk-settle-btn').disabled = true;
+    return;
+  }
+
+  box.innerHTML = active.items.map(function(it, idx) {
+    return '<div class="cart-row">' +
+      '<div class="cart-meta"><strong>' + it.name + '</strong><span>₹' + it.subtotal + '</span></div>' +
+      '<div class="stepper">' +
+        '<button type="button" data-rk-act="dec" data-idx="' + idx + '">−</button>' +
+        '<span>' + it.qty + '</span>' +
+        '<button type="button" data-rk-act="inc" data-idx="' + idx + '">+</button>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+  setText('rk-active-total', fmtMoney(active.totalAmount));
+  byId('rk-settle-btn').disabled = false;
+}
+
+function loadRuqKarAccounts() {
+  var localList = getLocal(RUQ_KAR_STORAGE_KEY, []);
+  ruqKarAccounts = localList;
+  renderRuqKarUI();
+  fetch('/api/ruq-kar?status=OPEN')
+    .then(function(r) { return r.ok ? r.json() : { accounts: [] }; })
+    .then(function(d) {
+      ruqKarAccounts = dedupeById(d.accounts, localList.filter(function(a) { return a.status === 'OPEN'; }));
+      setLocal(RUQ_KAR_STORAGE_KEY, ruqKarAccounts);
+      renderRuqKarUI();
+    }).catch(function() {});
+}
+
+function addItemToSelectedRuqKar(item) {
+  var acc = getSelectedRuqKarAccount();
+  if (!acc) return showToast('Select customer first');
+  var found = (acc.items || []).find(function(i) { return i.itemId === item.id; });
+  if (found) { found.qty += 1; found.subtotal = found.price * found.qty; }
+  else acc.items.push({ itemId: item.id, name: item.name, price: item.price, qty: 1, markdown: 0, subtotal: item.price });
+  acc.totalQty = acc.items.reduce(function(s, i) { return s + i.qty; }, 0);
+  acc.totalAmount = acc.items.reduce(function(s, i) { return s + i.subtotal; }, 0);
+  setLocal(RUQ_KAR_STORAGE_KEY, ruqKarAccounts);
+  renderRuqKarUI();
+
+  if (String(acc._id).indexOf('local_') !== 0) {
+    fetch('/api/ruq-kar/' + acc._id + '/items', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [{ itemId: item.id, name: item.name, price: item.price, qty: 1 }] })
+    }).catch(function() {});
+  }
+}
+
+function commitRuqKarSettlement(acc, payloadItems, mode) {
+  function done() {
+    deductInventoryLocally(payloadItems);
+    ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(acc._id); });
+    setLocal(RUQ_KAR_STORAGE_KEY, ruqKarAccounts);
+    selectedRuqKarId = ruqKarAccounts.length ? ruqKarAccounts[0]._id : null;
+    renderRuqKarUI();
+    showToast('Settled (' + (mode === 'ONLINE' ? 'UPI' : 'Cash') + ')');
+  }
+  if (String(acc._id).indexOf('local_') !== 0) {
+    fetch('/api/ruq-kar/' + acc._id + '/settle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentMethod: mode })
+    }).then(done).catch(done);
+  } else {
+    done();
+  }
+}
+
+function switchTab(tab) {
+  ['pos', 'inventory', 'ruq-kar', 'ledger', 'tally'].forEach(function(t) {
+    var b = byId('tab-' + t);
+    var v = byId(t + '-view');
+    if (b) b.classList.toggle('active', t === tab);
+    if (v) v.classList.toggle('active', t === tab);
+  });
+  if (tab === 'pos') renderMenu();
+  if (tab === 'inventory') loadInventory();
+  if (tab === 'ruq-kar') loadRuqKarAccounts();
+  if (tab === 'ledger') loadLedger();
+  if (tab === 'tally') loadTallySection();
 }
 
 function showToast(msg) {
-  var toast = byId('toast');
-  if (!toast) return;
-  toast.textContent = msg;
-  toast.classList.add('show');
-  setTimeout(function() {
-    toast.classList.remove('show');
-  }, 2400);
+  var t = byId('toast');
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(function() { t.classList.remove('show'); }, 2000);
 }
 
-function on(id, eventName, handler) {
-  var el = byId(id);
-  if (el) el.addEventListener(eventName, handler);
-}
+function on(id, ev, fn) { var el = byId(id); if (el) el.addEventListener(ev, fn); }
 
 document.addEventListener('DOMContentLoaded', function() {
-  try {
-    var today = getTodayIST();
-    if (byId('filter-date')) byId('filter-date').value = today;
-    if (byId('pur-date')) byId('pur-date').value = today;
-    if (byId('tally-date')) byId('tally-date').value = today;
-    if (byId('inv-date')) byId('inv-date').value = today;
+  var today = getTodayIST();
+  ['filter-date', 'pur-date', 'tally-date', 'inv-date'].forEach(function(id) {
+    if (byId(id)) byId(id).value = today;
+  });
 
-    populateProductSelects();
-    inventoryItems = mergeInventoryWithLocal([], getLocalInventory());
-    renderMenu();
-    renderRuqKarMenu();
-    renderCart();
-    renderInventoryUI();
+  populateProductSelects();
+  loadInventory();
+  renderMenu();
+  renderRuqKarMenu();
+  renderCart();
 
-    fetch('/api/inventory')
-      .then(function(res) { return res.ok ? res.json() : null; })
-      .then(function(data) {
-        if (data && data.inventory) {
-          inventoryItems = mergeInventoryWithLocal(data.inventory, getLocalInventory());
-          saveLocalInventory(inventoryItems);
-          renderMenu();
-          renderRuqKarMenu();
-          renderInventoryUI();
-        }
-      })
-      .catch(function() {});
+  ['pos', 'inventory', 'ruq-kar', 'ledger', 'tally'].forEach(function(t) {
+    on('tab-' + t, 'click', function() { switchTab(t); });
+  });
 
-    on('tab-pos', 'click', function() { switchTab('pos'); });
-    on('tab-inventory', 'click', function() { switchTab('inventory'); });
-    on('tab-ruq-kar', 'click', function() { switchTab('ruq-kar'); });
-    on('tab-ledger', 'click', function() { switchTab('ledger'); });
-    on('tab-tally', 'click', function() { switchTab('tally'); });
-
-    on('pay-online-btn', 'click', function() { executeSaveWithPaymentMethod('ONLINE'); });
-    on('pay-cash-btn', 'click', function() { executeSaveWithPaymentMethod('CASH'); });
-    on('pay-cancel-btn', 'click', closePaymentModal);
-    on('pay-modal-backdrop', 'click', function(e) {
-      if (e.target === this) closePaymentModal();
+  on('clear-btn', 'click', function() { cart = {}; renderCart(); });
+  on('save-btn', 'click', function() {
+    var items = Object.values(cart).map(function(it) {
+      var sub = (it.price * it.qty) - Math.min(it.price * it.qty, it.markdown || 0);
+      return { id: it.id, name: it.name, price: it.price, qty: it.qty, markdown: it.markdown || 0, subtotal: sub };
     });
+    var total = items.reduce(function(a, i) { return a + i.subtotal; }, 0);
+    openPaymentModal({ source: 'POS', items: items, title: 'Bill ₹' + fmtMoney(total), meta: 'Select payment channel' });
+  });
 
-    on('inventory-form', 'submit', addInventoryStock);
-    on('inventory-body', 'click', function(e) {
-      var adjBtn = e.target.closest('[data-inv-action]');
-      if (adjBtn) {
-        var k = adjBtn.getAttribute('data-inv-key');
-        var d = adjBtn.getAttribute('data-inv-action') === 'inc' ? 1 : -1;
-        adjustInventoryStock(k, d);
-        return;
-      }
+  on('pay-online-btn', 'click', function() { executeSaveWithPaymentMethod('ONLINE'); });
+  on('pay-cash-btn', 'click', function() { executeSaveWithPaymentMethod('CASH'); });
+  on('pay-cancel-btn', 'click', closePaymentModal);
 
-      var delBtn = e.target.closest('[data-inv-del-key]');
-      if (delBtn) {
-        deleteInventoryStock(delBtn.getAttribute('data-inv-del-key'), delBtn.getAttribute('data-inv-id'));
-      }
-    });
-
-    on('clear-btn', 'click', clearCart);
-    on('save-btn', 'click', saveToLedger);
-    on('filter-date', 'change', loadLedger);
-    on('filter-from-time', 'change', loadLedger);
-    on('filter-to-time', 'change', loadLedger);
-    on('reset-date-btn', 'click', resetFilters);
-    on('export-excel-btn', 'click', exportExcel);
-    on('purchase-form', 'submit', addPurchaseEntry);
-
-    on('rk-create-form', 'submit', createOrSelectRuqKarCustomer);
-    on('rk-settle-btn', 'click', settleSelectedRuqKarToLedger);
-    on('rk-delete-acc-btn', 'click', deleteSelectedRuqKarAccount);
-
-    on('rk-customer-chips', 'click', function(e) {
-      var chip = e.target.closest('.rk-chip');
-      if (!chip) return;
-      selectedRuqKarId = chip.getAttribute('data-rk-id');
-      renderRuqKarUI();
-    });
-
-    on('rk-active-items', 'click', function(e) {
-      var btn = e.target.closest('[data-rk-action]');
-      if (!btn) return;
-      var idx = Number(btn.getAttribute('data-idx'));
-      var delta = btn.getAttribute('data-rk-action') === 'inc' ? 1 : -1;
-      adjustRuqKarItemQty(idx, delta);
-    });
-
-    on('tally-date', 'change', loadTallySection);
-    ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
-      on(id, 'input', recalculateTallyUI);
-    });
-    on('tally-form', 'submit', saveTallySection);
-
-    on('personal-expense-form', 'submit', function(e) {
-      e.preventDefault();
-      addExpenseEntry('PERSONAL', 'pers-exp-title', 'pers-exp-amount', 'pers-exp-mode', 'pers-exp-note', 'pers-exp-btn');
-    });
-
-    on('operational-expense-form', 'submit', function(e) {
-      e.preventDefault();
-      addExpenseEntry('OPERATIONAL', 'oper-exp-title', 'oper-exp-amount', 'oper-exp-mode', 'oper-exp-note', 'oper-exp-btn');
-    });
-
-    function handleExpenseDelete(e) {
-      var btn = e.target.closest('[data-exp-id]');
-      if (!btn) return;
-      var id = btn.getAttribute('data-exp-id');
-      if (!id || !confirm('Delete this expense entry?')) return;
-
-      if (String(id).indexOf('local_exp_') === 0) {
-        deleteLocalExpense(id);
-        loadTallyExpenses();
-        return;
-      }
-
-      fetch('/api/expenses/' + id, { method: 'DELETE' }).then(function() {
-        loadTallyExpenses();
-      });
+  on('cart-items', 'click', function(e) {
+    var mdBtn = e.target.closest('[data-md]');
+    if (mdBtn) {
+      activeMdItemId = mdBtn.getAttribute('data-md');
+      byId('md-modal-backdrop').classList.add('open');
+      return;
     }
+    var btn = e.target.closest('[data-act]');
+    if (btn) updateQty(btn.getAttribute('data-id'), btn.getAttribute('data-act') === 'inc' ? 1 : -1);
+  });
 
-    on('personal-expense-body', 'click', handleExpenseDelete);
-    on('operational-expense-body', 'click', handleExpenseDelete);
-
-    document.querySelectorAll('.md-num-btn').forEach(function(btn) {
-      btn.addEventListener('click', function() {
-        if (btn.disabled) return;
-        applyMarkdownValue(Number(btn.getAttribute('data-val')));
-      });
-    });
-
-    on('md-clear-btn', 'click', function() { applyMarkdownValue(0); });
-    on('md-close-btn', 'click', closeMdModal);
-    on('md-modal-backdrop', 'click', function(e) {
-      if (e.target === this) closeMdModal();
-    });
-
-    on('cart-items', 'click', function(e) {
-      var mdBtn = e.target.closest('.md-btn');
-      if (mdBtn) {
-        openMdModal(mdBtn.getAttribute('data-id'));
-        return;
+  document.querySelectorAll('.md-num-btn').forEach(function(b) {
+    b.addEventListener('click', function() {
+      if (activeMdItemId && cart[activeMdItemId]) {
+        var it = cart[activeMdItemId];
+        it.markdown = Math.min(it.price * it.qty, Number(b.getAttribute('data-val')));
+        renderCart();
       }
-
-      var btn = e.target.closest('.qty-btn');
-      if (!btn) return;
-      var id = btn.getAttribute('data-id');
-      var delta = btn.getAttribute('data-action') === 'inc' ? 1 : -1;
-      updateQty(id, delta);
+      byId('md-modal-backdrop').classList.remove('open');
     });
+  });
+  on('md-clear-btn', 'click', function() {
+    if (activeMdItemId && cart[activeMdItemId]) { cart[activeMdItemId].markdown = 0; renderCart(); }
+    byId('md-modal-backdrop').classList.remove('open');
+  });
+  on('md-close-btn', 'click', function() { byId('md-modal-backdrop').classList.remove('open'); });
 
-    on('ledger-body', 'click', function(e) {
-      var btn = e.target.closest('.del-btn');
-      if (!btn) return;
-      var id = btn.getAttribute('data-id');
-      if (!confirm('Delete this ledger entry?')) return;
+  // Inventory Events
+  on('inventory-form', 'submit', function(e) {
+    e.preventDefault();
+    var m = MENU_ITEMS.find(function(x) { return x.id === byId('inv-product-select').value; });
+    var qty = parseInt(byId('inv-qty').value, 10);
+    var note = byId('inv-note').value.trim();
+    var dateStr = byId('inv-date').value || getTodayIST();
+    if (!m || isNaN(qty) || qty <= 0) return;
 
-      if (String(id).indexOf('local_') === 0) {
-        deleteLocalEntry(id);
-        loadLedger();
-        return;
+    fetch('/api/inventory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: m.id, productName: m.name, price: m.price, qty: qty, note: note, dateStr: dateStr })
+    }).then(function() {
+      byId('inv-qty').value = '';
+      byId('inv-note').value = '';
+      loadInventory();
+      showToast('+' + qty + ' ' + m.name);
+    }).catch(function() {
+      addInventoryLocally(m.id, m.name, m.price, qty, note, dateStr);
+      byId('inv-qty').value = '';
+      showToast('Saved Offline');
+    });
+  });
+
+  on('inventory-body', 'click', function(e) {
+    var act = e.target.closest('[data-inv-act]');
+    if (act) {
+      var key = act.getAttribute('data-inv-key');
+      var delta = act.getAttribute('data-inv-act') === 'inc' ? 1 : -1;
+      var item = inventoryItems.find(function(i) { return i.productKey === key; });
+      if (!item) return;
+      item.stockQty = Math.max(0, Number(item.stockQty || 0) + delta);
+      setLocal(INVENTORY_STORAGE_KEY, inventoryItems);
+      renderInventoryUI();
+      if (item._id && String(item._id).indexOf('local_') !== 0) {
+        fetch('/api/inventory/' + item._id, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stockQty: item.stockQty })
+        }).catch(function() {});
       }
-
-      fetch('/api/ledger/' + id, { method: 'DELETE' }).then(function() {
-        loadLedger();
-      });
-    });
-
-    on('purchase-body', 'click', function(e) {
-      var btn = e.target.closest('.del-btn');
-      if (!btn) return;
-      var id = btn.getAttribute('data-pur-id');
-      if (!id || !confirm('Delete this purchase entry?')) return;
-
-      if (String(id).indexOf('local_pur_') === 0) {
-        deleteLocalPurchase(id);
-        loadLedger();
-        return;
+      return;
+    }
+    var del = e.target.closest('[data-inv-del]');
+    if (del) {
+      var dKey = del.getAttribute('data-inv-del');
+      var dId = del.getAttribute('data-inv-id');
+      inventoryItems = inventoryItems.filter(function(i) { return i.productKey !== dKey; });
+      setLocal(INVENTORY_STORAGE_KEY, inventoryItems);
+      renderInventoryUI();
+      if (dId && String(dId).indexOf('local_') !== 0) {
+        fetch('/api/inventory/' + dId, { method: 'DELETE' }).catch(function() {});
       }
+    }
+  });
 
-      fetch('/api/purchases/' + id, { method: 'DELETE' }).then(function() {
-        loadLedger();
-      });
+  // Ruq_Kar Events
+  on('rk-create-form', 'submit', function(e) {
+    e.preventDefault();
+    var name = byId('rk-customer-name').value.trim();
+    if (!name) return;
+    fetch('/api/ruq-kar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customerName: name, phone: byId('rk-customer-phone').value.trim() })
+    }).then(function(r) { return r.json(); }).then(function(d) {
+      byId('rk-customer-name').value = '';
+      byId('rk-customer-phone').value = '';
+      if (d.account) selectedRuqKarId = d.account._id;
+      loadRuqKarAccounts();
+    }).catch(function() {});
+  });
+
+  on('rk-customer-chips', 'click', function(e) {
+    var pill = e.target.closest('[data-rk-id]');
+    if (pill) { selectedRuqKarId = pill.getAttribute('data-rk-id'); renderRuqKarUI(); }
+  });
+
+  on('rk-active-items', 'click', function(e) {
+    var btn = e.target.closest('[data-rk-act]');
+    var acc = getSelectedRuqKarAccount();
+    if (!btn || !acc) return;
+    var idx = Number(btn.getAttribute('data-idx'));
+    var delta = btn.getAttribute('data-rk-act') === 'inc' ? 1 : -1;
+    acc.items[idx].qty += delta;
+    if (acc.items[idx].qty <= 0) acc.items.splice(idx, 1);
+    else acc.items[idx].subtotal = acc.items[idx].price * acc.items[idx].qty;
+    acc.totalQty = acc.items.reduce(function(s, i) { return s + i.qty; }, 0);
+    acc.totalAmount = acc.items.reduce(function(s, i) { return s + i.subtotal; }, 0);
+    setLocal(RUQ_KAR_STORAGE_KEY, ruqKarAccounts);
+    renderRuqKarUI();
+    if (String(acc._id).indexOf('local_') !== 0) {
+      fetch('/api/ruq-kar/' + acc._id + '/items', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: acc.items })
+      }).catch(function() {});
+    }
+  });
+
+  on('rk-settle-btn', 'click', function() {
+    var acc = getSelectedRuqKarAccount();
+    if (!acc || !acc.items.length) return;
+    openPaymentModal({
+      source: 'RUQ_KAR',
+      account: acc,
+      payloadItems: acc.items,
+      title: 'Settle ' + acc.customerName + ' · ₹' + fmtMoney(acc.totalAmount),
+      meta: 'Select payment channel'
     });
-  } catch (err) {
-    console.error('UI init error:', err);
+  });
+
+  on('rk-delete-acc-btn', 'click', function() {
+    var acc = getSelectedRuqKarAccount();
+    if (!acc || !confirm('Drop tab?')) return;
+    var id = acc._id;
+    ruqKarAccounts = ruqKarAccounts.filter(function(a) { return String(a._id) !== String(id); });
+    setLocal(RUQ_KAR_STORAGE_KEY, ruqKarAccounts);
+    selectedRuqKarId = ruqKarAccounts.length ? ruqKarAccounts[0]._id : null;
+    renderRuqKarUI();
+    if (String(id).indexOf('local_') !== 0) fetch('/api/ruq-kar/' + id, { method: 'DELETE' }).catch(function() {});
+  });
+
+  // Ledger & Purchase Events
+  on('filter-date', 'change', loadLedger);
+  on('filter-from-time', 'change', loadLedger);
+  on('filter-to-time', 'change', loadLedger);
+  on('reset-date-btn', 'click', function() {
+    byId('filter-date').value = '';
+    byId('filter-from-time').value = '';
+    byId('filter-to-time').value = '';
+    loadLedger();
+  });
+
+  on('export-excel-btn', 'click', function() {
+    window.location.href = '/api/ledger/export' + buildFilterQuery();
+  });
+
+  on('purchase-form', 'submit', function(e) {
+    e.preventDefault();
+    var m = MENU_ITEMS.find(function(x) { return x.id === byId('pur-product-select').value; });
+    var qty = parseInt(byId('pur-qty').value, 10);
+    var amt = parseFloat(byId('pur-amount').value);
+    var mode = byId('pur-mode').value;
+    var note = byId('pur-note').value.trim();
+    var dateStr = byId('pur-date').value || getTodayIST();
+    if (!m || isNaN(qty) || qty <= 0 || isNaN(amt) || amt <= 0) return;
+
+    fetch('/api/purchases', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ product: m.id, rawName: m.name, price: m.price, qty: qty, amount: amt, payMode: mode, note: note, dateStr: dateStr })
+    }).then(function() {
+      byId('pur-qty').value = '';
+      byId('pur-amount').value = '';
+      byId('pur-note').value = '';
+      loadLedger();
+      loadInventory();
+      showToast('Purchase & Stock Added');
+    }).catch(function() {});
+  });
+
+  on('ledger-body', 'click', function(e) {
+    var del = e.target.closest('[data-id]');
+    if (!del || !confirm('Delete entry?')) return;
+    var id = del.getAttribute('data-id');
+    if (String(id).indexOf('local_') === 0) {
+      setLocal(STORAGE_KEY, getLocal(STORAGE_KEY, []).filter(function(x) { return x._id !== id; }));
+      loadLedger();
+      return;
+    }
+    fetch('/api/ledger/' + id, { method: 'DELETE' }).then(loadLedger);
+  });
+
+  on('purchase-body', 'click', function(e) {
+    var del = e.target.closest('[data-pur-id]');
+    if (!del || !confirm('Delete purchase?')) return;
+    var id = del.getAttribute('data-pur-id');
+    fetch('/api/purchases/' + id, { method: 'DELETE' }).then(function() { loadLedger(); loadInventory(); });
+  });
+
+  // Tally Events
+  on('tally-date', 'change', loadTallySection);
+  ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {
+    on(id, 'input', updateReconciliationVisuals);
+  });
+  on('auto-match-btn', 'click', autoMatchExpectedBalances);
+
+  on('tally-form', 'submit', function(e) {
+    e.preventDefault();
+    var dateStr = getTallyDate();
+    var payload = {
+      dateStr: dateStr,
+      openingCash: parseFloat(byId('tally-opening-cash').value) || 0,
+      cashCounted: parseFloat(byId('tally-cash-counted').value) || 0,
+      upiReceived: parseFloat(byId('tally-upi-received').value) || 0,
+      note: byId('tally-note').value.trim()
+    };
+    fetch('/api/tally', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function() {
+      var map = getLocal(TALLY_STORAGE_KEY, {});
+      map[dateStr] = payload;
+      setLocal(TALLY_STORAGE_KEY, map);
+      updateReconciliationVisuals();
+      showToast('Tally Saved');
+    }).catch(function() {});
+  });
+
+  on('personal-expense-form', 'submit', function(e) {
+    e.preventDefault();
+    var title = byId('pers-exp-title').value.trim();
+    var amt = parseFloat(byId('pers-exp-amount').value);
+    var mode = byId('pers-exp-mode').value;
+    if (!title || isNaN(amt) || amt <= 0) return;
+    fetch('/api/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expenseType: 'PERSONAL', title: title, amount: amt, payMode: mode, dateStr: getTallyDate() })
+    }).then(function() {
+      byId('pers-exp-title').value = '';
+      byId('pers-exp-amount').value = '';
+      loadTallySection();
+      showToast('Personal Expense Added');
+    });
+  });
+
+  on('operational-expense-form', 'submit', function(e) {
+    e.preventDefault();
+    var title = byId('oper-exp-title').value.trim();
+    var amt = parseFloat(byId('oper-exp-amount').value);
+    var mode = byId('oper-exp-mode').value;
+    if (!title || isNaN(amt) || amt <= 0) return;
+    fetch('/api/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expenseType: 'OPERATIONAL', title: title, amount: amt, payMode: mode, dateStr: getTallyDate() })
+    }).then(function() {
+      byId('oper-exp-title').value = '';
+      byId('oper-exp-amount').value = '';
+      loadTallySection();
+      showToast('Operational Expense Added');
+    });
+  });
+
+  function onExpDel(e) {
+    var del = e.target.closest('[data-exp-id]');
+    if (!del) return;
+    fetch('/api/expenses/' + del.getAttribute('data-exp-id'), { method: 'DELETE' }).then(loadTallySection);
   }
+  on('personal-expense-body', 'click', onExpDel);
+  on('operational-expense-body', 'click', onExpDel);
 });
 `
   );
 });
 
+// --- CLEAN VISUAL-FIRST UI ---
 app.get('/', function(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
@@ -3683,41 +2439,32 @@ app.get('/', function(req, res) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Daily Sales Ledger</title>
+  <title>Cafe POS &amp; Tally</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --surface: #1e293b;
-      --surface-light: #334155;
-      --border: rgba(255, 255, 255, 0.1);
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --accent: #f59e0b;
-      --success: #10b981;
-      --danger: #ef4444;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --blue: #0284c7;
+      --blue-soft: #f0f9ff;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --radius: 14px;
     }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    body {
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--ink); min-height: 100vh; }
 
     header {
-      background: rgba(30, 41, 59, 0.92);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--border);
-      padding: 12px 16px;
+      background: var(--card);
+      border-bottom: 1px solid var(--line);
+      padding: 10px 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -3725,1305 +2472,475 @@ app.get('/', function(req, res) {
       flex-wrap: wrap;
       position: sticky;
       top: 0;
-      z-index: 50;
+      z-index: 40;
     }
 
-    .brand {
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .tabs {
-      display: flex;
-      gap: 6px;
-      background: var(--bg);
-      padding: 4px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      flex-wrap: wrap;
-    }
-
-    .tab-btn {
-      background: transparent;
-      color: var(--text-muted);
-      border: none;
-      padding: 8px 14px;
-      border-radius: 7px;
-      font-weight: 600;
-      font-size: 0.9rem;
-      cursor: pointer;
-    }
-
-    .tab-btn.active {
-      background: var(--accent);
-      color: #000;
-    }
-
-    main {
-      flex: 1;
-      padding: 16px;
-      max-width: 1100px;
-      width: 100%;
-      margin: 0 auto;
-    }
-
-    .view {
-      display: none;
-    }
-
-    .view.active {
-      display: block;
-    }
-
-    .pay-choice-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    .pay-online-btn {
-      padding: 14px;
-      border-radius: 10px;
-      border: none;
-      background: #38bdf8;
-      color: #000;
-      font-weight: 800;
-      font-size: 0.98rem;
-      cursor: pointer;
-    }
-
-    .pay-cash-btn {
-      padding: 14px;
-      border-radius: 10px;
-      border: none;
-      background: var(--success);
-      color: #000;
-      font-weight: 800;
-      font-size: 0.98rem;
-      cursor: pointer;
-    }
-
-    .pay-badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 800;
-      letter-spacing: 0.03em;
-    }
-
-    .pay-badge.online {
-      background: rgba(56, 189, 248, 0.18);
-      color: #38bdf8;
-      border: 1px solid rgba(56, 189, 248, 0.45);
-    }
-
-    .pay-badge.cash {
-      background: rgba(16, 185, 129, 0.18);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.45);
-    }
-
-    .exp-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      margin-top: 18px;
-    }
-
-    @media (max-width: 820px) {
-      .exp-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .exp-box {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-    }
-
-    .exp-box-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-      gap: 8px;
-    }
-
-    .exp-box-head h3 {
-      font-size: 0.98rem;
-      color: var(--accent);
-    }
-
-    .exp-form {
-      display: grid;
-      grid-template-columns: 1.4fr 0.9fr 0.9fr;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    .exp-form .full-span {
-      grid-column: span 3;
-    }
-
-    @media (max-width: 560px) {
-      .exp-form {
-        grid-template-columns: 1fr;
-      }
-      .exp-form .full-span {
-        grid-column: span 1;
-      }
-    }
-
-    .inv-panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 16px;
-    }
-
-    .inv-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 12px;
-    }
-
-    .inv-header h2 {
-      font-size: 1.1rem;
-      color: var(--accent);
-    }
-
-    .inv-form {
-      display: grid;
-      grid-template-columns: 1.5fr 0.8fr 1.2fr 1fr auto;
-      gap: 8px;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-
-    @media (max-width: 820px) {
-      .inv-form {
-        grid-template-columns: 1fr 1fr;
-      }
-      .inv-form .pur-submit {
-        grid-column: span 2;
-      }
-    }
-
-    select {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 8px 10px;
-      border-radius: 8px;
-      font-size: 0.88rem;
-    }
-
-    .item-stock {
-      font-size: 0.72rem;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-    }
-
-    .item-stock.ok { color: #10b981; }
-    .item-stock.low { color: #f59e0b; }
-    .item-stock.out { color: #ef4444; }
-
-    .rk-top-bar {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px 16px;
-      margin-bottom: 16px;
-    }
-
-    .rk-form {
-      display: grid;
-      grid-template-columns: 1.4fr 1fr auto;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    @media (max-width: 700px) {
-      .rk-form {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .rk-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    .rk-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .rk-chip {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 7px 12px;
-      border-radius: 999px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .rk-chip.selected {
-      background: rgba(245, 158, 11, 0.16);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-
-    .rk-chip-amt {
-      background: var(--surface-light);
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      color: var(--text);
-    }
-
-    .rk-chip.selected .rk-chip-amt {
-      background: var(--accent);
-      color: #000;
-      font-weight: 700;
-    }
-
-    .rk-actions-row {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 8px;
-    }
-
-    .rk-remove-btn {
-      background: transparent;
-      border: 1px solid var(--danger);
-      color: #fca5a5;
-      padding: 0 12px;
-      border-radius: 10px;
-      font-size: 0.82rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .rk-remove-btn:disabled {
-      opacity: 0.35;
-      cursor: not-allowed;
-    }
-
-    .tally-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 18px;
-    }
-
-    .tally-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 16px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .tally-header h2 {
-      font-size: 1.15rem;
-      color: var(--accent);
-    }
-
-    .tally-summary-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-
-    .tally-form-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-
-    .field-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .field-group label {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      font-weight: 600;
-    }
-
-    .pos-layout {
-      display: grid;
-      grid-template-columns: 1fr 360px;
-      gap: 20px;
-      align-items: start;
-    }
-
-    @media (max-width: 820px) {
-      .pos-layout {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .menu-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .item-btn {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px 10px;
-      color: var(--text);
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      user-select: none;
-    }
-
-    .item-btn:active {
-      transform: scale(0.96);
-      background: var(--surface-light);
-    }
-
-    .item-name {
-      font-size: 1.02rem;
-      font-weight: 600;
-    }
-
-    .item-price {
-      font-size: 1.12rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
+    .logo { font-weight: 800; font-size: 1.05rem; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+    .logo-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); }
 
-    .cart-panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      position: sticky;
-      top: 76px;
+    nav { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--line); flex-wrap: wrap; }
+    .nav-btn {
+      border: none; background: transparent; color: var(--muted);
+      padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 0.85rem; cursor: pointer;
     }
+    .nav-btn.active { background: var(--ink); color: #fff; }
 
-    .cart-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 12px;
-    }
-
-    .cart-header h2 {
-      font-size: 1.1rem;
-    }
-
-    .clear-btn {
-      background: transparent;
-      border: 1px solid var(--danger);
-      color: var(--danger);
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      cursor: pointer;
-    }
-
-    .cart-items {
-      max-height: 320px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-
-    .cart-empty {
-      text-align: center;
-      color: var(--text-muted);
-      padding: 24px 0;
-      font-size: 0.95rem;
-    }
-
-    .cart-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      background: var(--bg);
-      padding: 10px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
-
-    .cart-row-info {
-      display: flex;
-      flex-direction: column;
-      flex: 1;
-      min-width: 0;
-    }
-
-    .cart-row-title {
-      font-weight: 600;
-      font-size: 0.92rem;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .cart-row-sub {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-    }
-
-    .md-tag {
-      color: var(--accent);
-      font-weight: 600;
-    }
-
-    .md-btn {
-      padding: 5px 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(245, 158, 11, 0.45);
-      background: rgba(245, 158, 11, 0.12);
-      color: var(--accent);
-      font-size: 0.74rem;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    .md-btn.has-md {
-      background: var(--accent);
-      color: #000;
-      border-color: var(--accent);
-    }
-
-    .md-btn:active {
-      transform: scale(0.95);
-    }
-
-    .qty-controls {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .qty-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--surface-light);
-      color: var(--text);
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .qty-val {
-      min-width: 18px;
-      text-align: center;
-      font-weight: 600;
-    }
-
-    .cart-summary {
-      border-top: 1px solid var(--border);
-      padding-top: 12px;
-      margin-bottom: 14px;
-      display: flex;
-      justify-content: space-between;
-      font-size: 1.15rem;
-      font-weight: 700;
-    }
-
-    .save-btn {
-      width: 100%;
-      background: var(--success);
-      color: #000;
-      border: none;
-      padding: 14px;
-      border-radius: 10px;
-      font-size: 1rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .save-btn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-
-    .md-modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.78);
-      backdrop-filter: blur(6px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 200;
-    }
-
-    .md-modal-backdrop.open {
-      display: flex;
-    }
-
-    .md-modal-card {
-      width: 100%;
-      max-width: 340px;
-      background: var(--surface);
-      border: 1px solid rgba(245, 158, 11, 0.35);
-      border-radius: 16px;
-      padding: 18px;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
-    }
-
-    .md-modal-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-bottom: 4px;
-    }
-
-    .md-modal-meta {
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      margin-bottom: 14px;
-    }
-
-    .md-keypad-grid {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    .md-num-btn {
-      height: 48px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 1.05rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .md-num-btn:active:not(:disabled) {
-      transform: scale(0.94);
-      background: var(--accent);
-      color: #000;
-    }
-
-    .md-num-btn.selected {
-      background: var(--accent);
-      color: #000;
-      border-color: var(--accent);
-    }
-
-    .md-num-btn:disabled {
-      opacity: 0.25;
-      cursor: not-allowed;
-    }
-
-    .md-modal-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-
-    .md-clear-btn {
-      padding: 10px;
-      border-radius: 9px;
-      border: 1px solid var(--danger);
-      background: rgba(239, 68, 68, 0.12);
-      color: #fca5a5;
-      font-weight: 700;
-      font-size: 0.88rem;
-      cursor: pointer;
-    }
-
-    .md-close-btn {
-      padding: 10px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--surface-light);
-      color: var(--text);
-      font-weight: 700;
-      font-size: 0.88rem;
-      cursor: pointer;
-    }
-
-    .ledger-controls {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      margin-bottom: 16px;
-      background: var(--surface);
-      padding: 14px 16px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-    }
-
-    .filter-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .date-filter {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .filter-label {
-      font-size: 0.85rem;
-      color: var(--text-muted);
-    }
-
-    input[type="date"],
-    input[type="time"],
-    input[type="text"],
-    input[type="number"] {
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 8px 10px;
-      border-radius: 8px;
-      font-size: 0.88rem;
-    }
-
-    .export-btn {
-      background: var(--success);
-      color: #000;
-      border: none;
-      padding: 9px 16px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.88rem;
-      cursor: pointer;
-    }
-
-    .export-btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    .ledger-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-      gap: 10px;
-    }
-
-    .stat-box {
-      background: var(--bg);
-      padding: 10px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-    }
+    main { max-width: 1120px; margin: 0 auto; padding: 16px; }
+    .view { display: none; }
+    .view.active { display: block; }
 
-    .stat-label {
-      font-size: 0.72rem;
-      color: var(--text-muted);
-      text-transform: uppercase;
-    }
-
-    .stat-value {
-      font-size: 1.08rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-top: 2px;
-    }
-
-    .ledger-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      overflow-x: auto;
-      margin-bottom: 18px;
-    }
-
-    .purchase-panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-      margin-bottom: 16px;
-    }
-
-    .purchase-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .purchase-header h3 {
-      font-size: 1rem;
-      color: var(--accent);
-    }
-
-    .purchase-sub {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-    }
-
-    .purchase-form {
-      display: grid;
-      grid-template-columns: 1.4fr 0.7fr 0.9fr 1.1fr 1fr auto;
-      gap: 8px;
-      align-items: center;
-    }
-
-    @media (max-width: 900px) {
-      .purchase-form {
-        grid-template-columns: 1fr 1fr;
-      }
-      .purchase-form .pur-submit {
-        grid-column: span 2;
-      }
-    }
-
-    .pur-submit {
-      background: var(--accent);
-      color: #000;
-      border: none;
-      padding: 9px 14px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.88rem;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      min-width: 540px;
-    }
+    /* POS GRID */
+    .split-layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+    @media (max-width: 820px) { .split-layout { grid-template-columns: 1fr; } }
 
-    th, td {
-      padding: 11px 12px;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.88rem;
+    .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+    .tile-btn {
+      position: relative; background: var(--card); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 16px 10px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 4px;
+      box-shadow: 0 1px 2px rgba(15,23,42,0.04); transition: transform 0.08s;
     }
+    .tile-btn:active { transform: scale(0.96); background: #f1f5f9; }
+    .tile-name { font-weight: 700; font-size: 0.94rem; color: var(--ink); text-align: center; }
+    .tile-price { font-weight: 800; font-size: 1.05rem; color: var(--green); }
 
-    th {
-      background: rgba(15, 23, 42, 0.6);
-      color: var(--text-muted);
-      font-weight: 600;
-      text-transform: uppercase;
-      font-size: 0.74rem;
+    .stock-dot {
+      position: absolute; top: 7px; right: 7px; font-size: 0.68rem; font-weight: 800;
+      padding: 1px 6px; border-radius: 999px;
     }
+    .stock-dot.ok { background: var(--green-soft); color: var(--green); }
+    .stock-dot.low { background: var(--amber-soft); color: var(--amber); }
+    .stock-dot.out { background: var(--red-soft); color: var(--red); }
 
-    tr:last-child td {
-      border-bottom: none;
-    }
-
-    .item-pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .pill {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 0.78rem;
-    }
-
-    .del-btn {
-      background: transparent;
-      border: none;
-      color: var(--danger);
-      cursor: pointer;
-      font-size: 0.84rem;
-      padding: 4px 8px;
-    }
+    /* CART CARD */
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.04); }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .card-title { font-weight: 800; font-size: 0.95rem; }
+
+    .cart-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; margin-bottom: 12px; }
+    .cart-row { display: flex; align-items: center; gap: 8px; background: var(--bg); padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); }
+    .cart-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .cart-meta strong { font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cart-meta span { font-size: 0.78rem; color: var(--muted); }
+
+    .md-pill {
+      border: 1px solid var(--line); background: var(--card); color: var(--amber);
+      font-weight: 800; font-size: 0.72rem; padding: 4px 7px; border-radius: 6px; cursor: pointer;
+    }
+    .md-pill.active { background: var(--amber); color: #fff; border-color: var(--amber); }
+
+    .stepper { display: flex; align-items: center; gap: 6px; }
+    .stepper button {
+      width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line);
+      background: var(--card); font-weight: 800; cursor: pointer;
+    }
+    .stepper span { min-width: 16px; text-align: center; font-weight: 700; font-size: 0.88rem; }
+
+    .total-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-top: 1px solid var(--line); font-weight: 800; font-size: 1.1rem;
+    }
+
+    .btn-primary {
+      width: 100%; border: none; background: var(--green); color: #fff;
+      padding: 13px; border-radius: 10px; font-weight: 800; font-size: 0.95rem; cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-ghost {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: 0.8rem; cursor: pointer;
+    }
+
+    /* VISUAL TALLY RECONCILIATION */
+    .recon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+    @media (max-width: 720px) { .recon-grid { grid-template-columns: 1fr; } }
+
+    .recon-box {
+      border-radius: var(--radius); padding: 16px; border: 1px solid var(--line);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .recon-box.galla { background: var(--green-soft); border-color: #a7f3d0; }
+    .recon-box.upi { background: var(--blue-soft); border-color: #bae6fd; }
+
+    .recon-top { display: flex; justify-content: space-between; align-items: center; }
+    .recon-name { font-weight: 800; font-size: 1rem; }
+    .status-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; }
+    .status-pill.ok { background: var(--green); color: #fff; }
+    .status-pill.err { background: var(--red); color: #fff; }
+
+    .recon-nums { display: flex; justify-content: space-between; align-items: baseline; }
+    .recon-big { font-size: 1.5rem; font-weight: 900; letter-spacing: -0.02em; }
+    .recon-sub { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+
+    .split-bar-container { margin-bottom: 16px; }
+    .split-labels { display: flex; justify-content: space-between; font-size: 0.78rem; font-weight: 800; margin-bottom: 5px; }
+    .split-track { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; display: flex; }
+    #split-bar-cash { background: var(--green); transition: width 0.25s; }
+    #split-bar-upi { background: var(--blue); transition: width 0.25s; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 0.74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    input, select {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      padding: 9px 10px; border-radius: 9px; font-size: 0.88rem; font-weight: 600;
+    }
+
+    /* KPI TILES */
+    .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi-tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+    .kpi-lbl { font-size: 0.7rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .kpi-val { font-size: 1.12rem; font-weight: 800; margin-top: 2px; }
+
+    /* TABLES */
+    .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+    th { background: var(--bg); color: var(--muted); font-size: 0.72rem; font-weight: 800; text-transform: uppercase; }
+    tr:last-child td { border-bottom: none; }
+
+    .mode-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; }
+    .mode-tag.cash { background: var(--green-soft); color: var(--green); }
+    .mode-tag.upi { background: var(--blue-soft); color: var(--blue); }
+
+    .item-chip { display: inline-block; background: var(--bg); border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; font-size: 0.76rem; margin: 1px; }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 3px; }
+
+    .bar-wrap { display: flex; align-items: center; gap: 8px; }
+    .mini-bar { flex: 1; max-width: 90px; height: 7px; background: var(--line); border-radius: 999px; overflow: hidden; }
+    .mini-bar div { height: 100%; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 800; }
+
+    .icon-btn { border: 1px solid var(--line); background: var(--bg); width: 26px; height: 26px; border-radius: 6px; font-weight: 800; cursor: pointer; }
+    .del-btn { border: none; background: transparent; color: var(--red); font-weight: 800; cursor: pointer; padding: 2px 6px; }
+    .empty-box, .empty-cell { text-align: center; color: var(--muted); padding: 20px; font-size: 0.85rem; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
+    .red { color: var(--red); }
+    .amber { color: var(--amber); }
+    .bold { font-weight: 800; }
+    .nowrap { white-space: nowrap; }
+
+    .rk-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+    .rk-pill {
+      border: 1px solid var(--line); background: var(--card); padding: 7px 12px;
+      border-radius: 999px; font-weight: 700; font-size: 0.84rem; cursor: pointer;
+    }
+    .rk-pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+    /* MODAL */
+    .backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.55);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 100;
+    }
+    .backdrop.open { display: flex; }
+    .modal { background: var(--card); border-radius: 16px; padding: 18px; width: 100%; max-width: 330px; box-shadow: 0 20px 35px rgba(15,23,42,0.2); }
+    .pay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0 10px; }
+    .btn-upi { background: var(--blue); color: #fff; border: none; padding: 14px; border-radius: 10px; font-weight: 800; font-size: 0.95rem; cursor: pointer; }
+    .btn-cash { background: var(--green); color: #fff; border: none; padding: 14px; border-radius: 10px; font-weight: 800; font-size: 0.95rem; cursor: pointer; }
+    .md-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0; }
+    .md-num-btn { height: 42px; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; font-weight: 800; cursor: pointer; }
 
     .toast {
-      position: fixed;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: var(--success);
-      color: #000;
-      padding: 10px 20px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.9rem;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s;
-      z-index: 300;
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--ink); color: #fff; padding: 9px 18px; border-radius: 999px;
+      font-size: 0.84rem; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 200;
     }
-
-    .toast.show {
-      opacity: 1;
-    }
+    .toast.show { opacity: 1; }
   </style>
 </head>
 <body>
 
   <header>
-    <div class="brand">Daily Sales Ledger</div>
-    <div class="tabs">
-      <button type="button" id="tab-pos" class="tab-btn active">POS</button>
-      <button type="button" id="tab-inventory" class="tab-btn">Inventory</button>
-      <button type="button" id="tab-ruq-kar" class="tab-btn">Ruq_Kar</button>
-      <button type="button" id="tab-ledger" class="tab-btn">Ledger</button>
-      <button type="button" id="tab-tally" class="tab-btn">Tally (Cash/UPI)</button>
-    </div>
+    <div class="logo"><span class="logo-dot"></span>Cafe Ledger</div>
+    <nav>
+      <button type="button" id="tab-pos" class="nav-btn active">POS</button>
+      <button type="button" id="tab-tally" class="nav-btn">MeraGalla &amp; UPI</button>
+      <button type="button" id="tab-ledger" class="nav-btn">Ledger</button>
+      <button type="button" id="tab-inventory" class="nav-btn">Stock</button>
+      <button type="button" id="tab-ruq-kar" class="nav-btn">Credit</button>
+    </nav>
   </header>
 
   <main>
+    <!-- POS -->
     <section id="pos-view" class="view active">
-      <div class="pos-layout">
-        <div class="menu-grid" id="menu-grid"></div>
-
-        <div class="cart-panel">
-          <div class="cart-header">
-            <h2>Current Cart</h2>
-            <button type="button" id="clear-btn" class="clear-btn">Clear</button>
+      <div class="split-layout">
+        <div class="tile-grid" id="menu-grid"></div>
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Cart (<span id="cart-qty">0</span>)</span>
+            <button type="button" id="clear-btn" class="btn-ghost">Clear</button>
           </div>
-          <div class="cart-items" id="cart-items">
-            <div class="cart-empty">Tap any item to add</div>
-          </div>
-          <div class="cart-summary">
-            <span>Total (<span id="cart-qty">0</span>)</span>
+          <div class="cart-list" id="cart-items"></div>
+          <div class="total-bar">
+            <span>Total</span>
             <span>₹<span id="cart-total">0</span></span>
           </div>
-          <button type="button" class="save-btn" id="save-btn" disabled>Save to Ledger</button>
+          <button type="button" class="btn-primary" id="save-btn" disabled>Bill &amp; Save</button>
         </div>
       </div>
     </section>
 
-    <section id="inventory-view" class="view">
-      <div class="inv-panel">
-        <div class="inv-header">
-          <h2>Inventory Management (POS Billing Stock)</h2>
-          <span class="purchase-sub">Add Product &amp; Qty — auto-deducts when billed on POS</span>
-        </div>
-
-        <form class="inv-form" id="inventory-form">
-          <select id="inv-product-select" required></select>
-          <input type="number" id="inv-qty" placeholder="Qty" min="1" step="1" required />
-          <input type="text" id="inv-note" placeholder="Batch / supplier note (optional)" />
-          <input type="date" id="inv-date" />
-          <button type="submit" id="inv-add-btn" class="pur-submit">Add Stock</button>
-        </form>
-
-        <div class="rk-stats" style="margin-bottom:0;">
-          <div class="stat-box">
-            <div class="stat-label">Tracked Products</div>
-            <div class="stat-value" id="inv-stat-skus">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Total Stock Units</div>
-            <div class="stat-value" style="color:#10b981;" id="inv-stat-units">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Low / Out (≤ 5)</div>
-            <div class="stat-value" style="color:#f87171;" id="inv-stat-low">0</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="ledger-card">
-        <table>
-          <thead>
-            <tr>
-              <th>Product</th>
-              <th>Available Qty</th>
-              <th>Status</th>
-              <th>Note</th>
-              <th>Adjust</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="inventory-body">
-            <tr><td colspan="6" style="text-align:center;color:#94a3b8;">Loading inventory...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="ruq-kar-view" class="view">
-      <div class="rk-top-bar">
-        <form class="rk-form" id="rk-create-form">
-          <input type="text" id="rk-customer-name" placeholder="Customer name (e.g., Balaji)" required />
-          <input type="text" id="rk-customer-phone" placeholder="Phone / note (optional)" />
-          <button type="submit" id="rk-create-btn" class="pur-submit">Add / Open Tab</button>
-        </form>
-
-        <div class="rk-stats">
-          <div class="stat-box">
-            <div class="stat-label">Open Credit Tabs</div>
-            <div class="stat-value" id="rk-stat-customers">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Pending Units</div>
-            <div class="stat-value" id="rk-stat-qty">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Total Pending Due</div>
-            <div class="stat-value" style="color:#f87171;" id="rk-stat-due">₹0</div>
-          </div>
-        </div>
-
-        <div class="rk-chips" id="rk-customer-chips"></div>
-      </div>
-
-      <div class="pos-layout">
-        <div class="menu-grid" id="rk-menu-grid"></div>
-
-        <div class="cart-panel">
-          <div class="cart-header">
-            <h2 id="rk-active-title">Select or Add Customer</h2>
-          </div>
-          <div class="cart-items" id="rk-active-items">
-            <div class="cart-empty">No customer selected</div>
-          </div>
-          <div class="cart-summary">
-            <span>Due (<span id="rk-active-qty">0</span>)</span>
-            <span>₹<span id="rk-active-total">0</span></span>
-          </div>
-          <div class="rk-actions-row">
-            <button type="button" class="save-btn" id="rk-settle-btn" disabled>Settle to Ledger</button>
-            <button type="button" class="rk-remove-btn" id="rk-delete-acc-btn" disabled>Drop</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
+    <!-- MERAGALLA & UPI TALLY -->
     <section id="tally-view" class="view">
-      <div class="tally-card">
-        <div class="tally-header">
-          <h2>Cash &amp; UPI Tally &amp; Expenses</h2>
-          <div class="date-filter">
-            <span class="filter-label">Tally Date:</span>
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head">
+          <span class="card-title">Cash &amp; UPI Reconciliation</span>
+          <div style="display:flex;gap:8px;align-items:center;">
             <input type="date" id="tally-date" />
+            <button type="button" id="auto-match-btn" class="btn-ghost">Auto-Match</button>
           </div>
         </div>
 
-        <div class="tally-summary-grid">
-          <div class="stat-box">
-            <div class="stat-label">Ledger Sales</div>
-            <div class="stat-value" id="tally-expected-sales" data-val="0">₹0.00</div>
+        <!-- VISUAL CHANNEL SPLIT BAR -->
+        <div class="split-bar-container">
+          <div class="split-labels">
+            <span id="split-label-cash" style="color:var(--green);">MeraGalla 50% (₹0)</span>
+            <span id="split-label-upi" style="color:var(--blue);">UPI 50% (₹0)</span>
           </div>
-          <div class="stat-box">
-            <div class="stat-label">Net Cash Collection</div>
-            <div class="stat-value" id="tally-net-cash">₹0.00</div>
+          <div class="split-track">
+            <div id="split-bar-cash" style="width:50%;"></div>
+            <div id="split-bar-upi" style="width:50%;"></div>
           </div>
-          <div class="stat-box">
-            <div class="stat-label">Cash + UPI Collected</div>
-            <div class="stat-value" style="color:#10b981;" id="tally-total-collected">₹0.00</div>
+        </div>
+
+        <!-- MERAGALLA VS UPI CARDS -->
+        <div class="recon-grid">
+          <div class="recon-box galla">
+            <div class="recon-top">
+              <span class="recon-name">MeraGalla (Cash)</span>
+              <span id="rec-galla-status" class="status-pill ok">MATCHED · ₹0</span>
+            </div>
+            <div class="recon-nums">
+              <div>
+                <div class="recon-sub">EXPECTED</div>
+                <div id="rec-galla-exp" class="recon-big">₹0</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="recon-sub">COUNTED</div>
+                <div id="rec-galla-act" class="recon-big">₹0</div>
+              </div>
+            </div>
+            <div id="formula-galla" class="recon-sub">Open ₹0 + Cash ₹0 − Out ₹0</div>
           </div>
-          <div class="stat-box">
-            <div class="stat-label">Personal Expenses</div>
-            <div class="stat-value" style="color:#f87171;" id="tally-personal-exp-total" data-val="0">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Operational Expenses</div>
-            <div class="stat-value" style="color:#fb923c;" id="tally-operational-exp-total" data-val="0">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Net After Expenses</div>
-            <div class="stat-value" style="color:#38bdf8;" id="tally-net-after-exp">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Difference vs Sales</div>
-            <div class="stat-value" id="tally-difference">₹0.00</div>
+
+          <div class="recon-box upi">
+            <div class="recon-top">
+              <span class="recon-name">UPI (Online)</span>
+              <span id="rec-upi-status" class="status-pill ok">MATCHED · ₹0</span>
+            </div>
+            <div class="recon-nums">
+              <div>
+                <div class="recon-sub">EXPECTED</div>
+                <div id="rec-upi-exp" class="recon-big">₹0</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="recon-sub">RECEIVED</div>
+                <div id="rec-upi-act" class="recon-big">₹0</div>
+              </div>
+            </div>
+            <div id="formula-upi" class="recon-sub">UPI Sales ₹0 − Out ₹0</div>
           </div>
         </div>
 
         <form id="tally-form">
-          <div class="tally-form-grid">
-            <div class="field-group">
-              <label for="tally-opening-cash">Opening Cash (₹)</label>
-              <input type="number" id="tally-opening-cash" placeholder="0.00" min="0" step="0.01" />
+          <div class="form-grid">
+            <div class="field">
+              <label>Opening Cash (₹)</label>
+              <input type="number" id="tally-opening-cash" step="0.01" placeholder="0" />
             </div>
-            <div class="field-group">
-              <label for="tally-cash-counted">Closing / Counted Cash (₹)</label>
-              <input type="number" id="tally-cash-counted" placeholder="0.00" min="0" step="0.01" />
+            <div class="field">
+              <label>MeraGalla Counted (₹)</label>
+              <input type="number" id="tally-cash-counted" step="0.01" placeholder="0" />
             </div>
-            <div class="field-group">
-              <label for="tally-upi-received">UPI Received (₹)</label>
-              <input type="number" id="tally-upi-received" placeholder="0.00" min="0" step="0.01" />
+            <div class="field">
+              <label>UPI Received (₹)</label>
+              <input type="number" id="tally-upi-received" step="0.01" placeholder="0" />
             </div>
-            <div class="field-group">
-              <label for="tally-note">Remarks / Note (Optional)</label>
-              <input type="text" id="tally-note" placeholder="e.g., Shift handover / change note" />
+            <div class="field">
+              <label>Note</label>
+              <input type="text" id="tally-note" placeholder="Optional" />
             </div>
           </div>
-          <button type="submit" id="tally-save-btn" class="pur-submit">Save Tally</button>
+          <button type="submit" class="btn-primary">Save Tally</button>
         </form>
+      </div>
 
-        <div class="exp-grid">
-          <div class="exp-box">
-            <div class="exp-box-head">
-              <h3>Personal Expense Entry</h3>
-              <span class="purchase-sub">Subtracts from Ledger Profit</span>
-            </div>
-            <form class="exp-form" id="personal-expense-form">
-              <input type="text" id="pers-exp-title" placeholder="Expense item (e.g., Lunch, Travel)" required />
-              <input type="number" id="pers-exp-amount" placeholder="₹ Amt" min="0.01" step="0.01" required />
-              <select id="pers-exp-mode">
-                <option value="CASH">Cash</option>
-                <option value="ONLINE">Online</option>
-              </select>
-              <input type="text" id="pers-exp-note" placeholder="Note (optional)" class="full-span" />
-              <button type="submit" id="pers-exp-btn" class="pur-submit full-span">Add Personal Expense</button>
-            </form>
-            <div class="ledger-card" style="margin-bottom:0;">
-              <table style="min-width:100%;">
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Mode</th>
-                    <th>Note</th>
-                    <th>Amount</th>
-                    <th>Del</th>
-                  </tr>
-                </thead>
-                <tbody id="personal-expense-body">
-                  <tr><td colspan="5" style="text-align:center;color:#94a3b8;">No entries</td></tr>
-                </tbody>
-              </table>
-            </div>
+      <!-- EXPENSES -->
+      <div class="recon-grid">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Personal Outflow</span>
+            <span id="tally-pers-sum" class="red bold">₹0</span>
           </div>
+          <form id="personal-expense-form" class="form-grid" style="grid-template-columns:1.3fr 0.8fr 0.8fr auto;">
+            <input type="text" id="pers-exp-title" placeholder="Item" required />
+            <input type="number" id="pers-exp-amount" placeholder="₹" step="0.01" required />
+            <select id="pers-exp-mode"><option value="CASH">Cash</option><option value="ONLINE">UPI</option></select>
+            <button type="submit" class="btn-ghost">+</button>
+          </form>
+          <div class="table-wrap" style="margin:0;">
+            <table>
+              <thead><tr><th>Item</th><th>Mode</th><th>Amt</th><th></th></tr></thead>
+              <tbody id="personal-expense-body"></tbody>
+            </table>
+          </div>
+        </div>
 
-          <div class="exp-box">
-            <div class="exp-box-head">
-              <h3>Operational Expense Entry</h3>
-              <span class="purchase-sub">Subtracts from Ledger Profit</span>
-            </div>
-            <form class="exp-form" id="operational-expense-form">
-              <input type="text" id="oper-exp-title" placeholder="Expense item (e.g., Gas, Electricity, Carrybag)" required />
-              <input type="number" id="oper-exp-amount" placeholder="₹ Amt" min="0.01" step="0.01" required />
-              <select id="oper-exp-mode">
-                <option value="CASH">Cash</option>
-                <option value="ONLINE">Online</option>
-              </select>
-              <input type="text" id="oper-exp-note" placeholder="Note (optional)" class="full-span" />
-              <button type="submit" id="oper-exp-btn" class="pur-submit full-span">Add Operational Expense</button>
-            </form>
-            <div class="ledger-card" style="margin-bottom:0;">
-              <table style="min-width:100%;">
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Mode</th>
-                    <th>Note</th>
-                    <th>Amount</th>
-                    <th>Del</th>
-                  </tr>
-                </thead>
-                <tbody id="operational-expense-body">
-                  <tr><td colspan="5" style="text-align:center;color:#94a3b8;">No entries</td></tr>
-                </tbody>
-              </table>
-            </div>
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Operational Outflow</span>
+            <span id="tally-oper-sum" class="amber bold">₹0</span>
+          </div>
+          <form id="operational-expense-form" class="form-grid" style="grid-template-columns:1.3fr 0.8fr 0.8fr auto;">
+            <input type="text" id="oper-exp-title" placeholder="Gas / Milk / Bills" required />
+            <input type="number" id="oper-exp-amount" placeholder="₹" step="0.01" required />
+            <select id="oper-exp-mode"><option value="CASH">Cash</option><option value="ONLINE">UPI</option></select>
+            <button type="submit" class="btn-ghost">+</button>
+          </form>
+          <div class="table-wrap" style="margin:0;">
+            <table>
+              <thead><tr><th>Item</th><th>Mode</th><th>Amt</th><th></th></tr></thead>
+              <tbody id="operational-expense-body"></tbody>
+            </table>
           </div>
         </div>
       </div>
     </section>
 
+    <!-- LEDGER -->
     <section id="ledger-view" class="view">
-      <div class="ledger-controls">
-        <div class="filter-row">
-          <div class="date-filter">
-            <span class="filter-label">Date:</span>
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head" style="flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <input type="date" id="filter-date" />
-            <span class="filter-label">From:</span>
             <input type="time" id="filter-from-time" />
-            <span class="filter-label">To:</span>
             <input type="time" id="filter-to-time" />
-            <button type="button" id="reset-date-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All</button>
+            <button type="button" id="reset-date-btn" class="btn-ghost">All</button>
           </div>
-          <button type="button" id="export-excel-btn" class="export-btn">Export Excel (.xlsx)</button>
+          <button type="button" id="export-excel-btn" class="btn-ghost" style="background:var(--green);color:#fff;border:none;">Excel (.xlsx)</button>
         </div>
-        <div class="ledger-stats">
-          <div class="stat-box">
-            <div class="stat-label">Bills</div>
-            <div class="stat-value" id="stat-entries">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Items Sold</div>
-            <div class="stat-value" id="stat-qty">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Revenue</div>
-            <div class="stat-value">₹<span id="stat-revenue">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Raw Purchases</div>
-            <div class="stat-value" style="color:#f87171;">₹<span id="stat-purchases">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Personal Exp</div>
-            <div class="stat-value" style="color:#f87171;">₹<span id="stat-ledger-pers-exp">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Operational Exp</div>
-            <div class="stat-value" style="color:#fb923c;">₹<span id="stat-ledger-oper-exp">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Daily Actual Profit</div>
-            <div class="stat-value" id="stat-profit-daily">₹0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Weekly Actual Profit</div>
-            <div class="stat-value" id="stat-profit-weekly">₹0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Monthly Actual Profit</div>
-            <div class="stat-value" id="stat-profit-monthly">₹0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">ABV</div>
-            <div class="stat-value">₹<span id="stat-abv">0.00</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">UPT</div>
-            <div class="stat-value" id="stat-upt">0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">vs Same Day Last Wk</div>
-            <div class="stat-value" id="stat-growth-sdlw">0.0%</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">vs Last Wk (Mon–Sun)</div>
-            <div class="stat-value" id="stat-growth-lw">0.0%</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">vs Last Month (30d)</div>
-            <div class="stat-value" id="stat-growth-lm">0.0%</div>
-          </div>
+
+        <div class="kpi-strip" style="margin:0;">
+          <div class="kpi-tile"><div class="kpi-lbl">Bills</div><div class="kpi-val" id="stat-entries">0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Units</div><div class="kpi-val" id="stat-qty">0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Sales</div><div class="kpi-val" id="stat-revenue">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Cash Sales</div><div class="kpi-val" style="color:var(--green);" id="stat-ledger-cash">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">UPI Sales</div><div class="kpi-val" style="color:var(--blue);" id="stat-ledger-upi">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Purchases</div><div class="kpi-val red" id="stat-purchases">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Day Profit</div><div class="kpi-val" id="stat-profit-daily">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Week Profit</div><div class="kpi-val" id="stat-profit-weekly">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">30d Profit</div><div class="kpi-val" id="stat-profit-monthly">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">ABV</div><div class="kpi-val" id="stat-abv">₹0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Wk Growth</div><div class="kpi-val" id="stat-growth-lw">0%</div></div>
         </div>
       </div>
 
-      <div class="ledger-card">
+      <div class="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>Date &amp; Time</th>
-              <th>Method</th>
-              <th>Sold Items</th>
-              <th>Qty</th>
-              <th>Amount</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="ledger-body">
-            <tr><td colspan="6" style="text-align:center;color:#94a3b8;">Loading...</td></tr>
-          </tbody>
+          <thead><tr><th>Time</th><th>Mode</th><th>Items</th><th>Qty</th><th>Total</th><th></th></tr></thead>
+          <tbody id="ledger-body"></tbody>
         </table>
       </div>
 
-      <div class="purchase-panel">
-        <div class="purchase-header">
-          <h3>Purchase Book (Auto-Adds Qty to Inventory)</h3>
-          <span class="purchase-sub">Saving a purchase automatically increases Inventory stock</span>
-        </div>
-        <form class="purchase-form" id="purchase-form">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head"><span class="card-title">Purchase Entry (+Stock)</span></div>
+        <form id="purchase-form" class="form-grid" style="grid-template-columns:1.4fr 0.7fr 0.8fr 0.8fr 1fr 0.9fr auto;margin:0;">
           <select id="pur-product-select" required></select>
-          <input type="number" id="pur-qty" placeholder="Qty" min="1" step="1" required />
-          <input type="number" id="pur-amount" placeholder="Cost (₹)" min="0.01" step="0.01" required />
-          <input type="text" id="pur-note" placeholder="Note / vendor (optional)" />
+          <input type="number" id="pur-qty" placeholder="Qty" min="1" required />
+          <input type="number" id="pur-amount" placeholder="Cost ₹" step="0.01" required />
+          <select id="pur-mode"><option value="CASH">Cash</option><option value="ONLINE">UPI</option></select>
+          <input type="text" id="pur-note" placeholder="Note" />
           <input type="date" id="pur-date" />
-          <button type="submit" id="pur-add-btn" class="pur-submit">Add Purchase</button>
+          <button type="submit" class="btn-ghost" style="background:var(--ink);color:#fff;">Add</button>
         </form>
       </div>
 
-      <div class="ledger-card">
+      <div class="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Product</th>
-              <th>Qty</th>
-              <th>Note</th>
-              <th>Cost</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="purchase-body">
-            <tr><td colspan="6" style="text-align:center;color:#94a3b8;">Loading purchases...</td></tr>
-          </tbody>
+          <thead><tr><th>Date</th><th>Product</th><th>Qty</th><th>Mode</th><th>Cost</th><th></th></tr></thead>
+          <tbody id="purchase-body"></tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- INVENTORY -->
+    <section id="inventory-view" class="view">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head"><span class="card-title">Stock Control</span></div>
+        <form id="inventory-form" class="form-grid" style="grid-template-columns:1.4fr 0.7fr 1.2fr 0.9fr auto;">
+          <select id="inv-product-select" required></select>
+          <input type="number" id="inv-qty" placeholder="Qty" min="1" required />
+          <input type="text" id="inv-note" placeholder="Note" />
+          <input type="date" id="inv-date" />
+          <button type="submit" class="btn-ghost" style="background:var(--ink);color:#fff;">+ Stock</button>
+        </form>
+        <div class="kpi-strip" style="margin:0;">
+          <div class="kpi-tile"><div class="kpi-lbl">Products</div><div class="kpi-val" id="inv-stat-skus">0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Total Units</div><div class="kpi-val" style="color:var(--green);" id="inv-stat-units">0</div></div>
+          <div class="kpi-tile"><div class="kpi-lbl">Low / Out</div><div class="kpi-val red" id="inv-stat-low">0</div></div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Product</th><th>Stock Level</th><th>Note</th><th>Adjust</th><th></th></tr></thead>
+          <tbody id="inventory-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- RUQ_KAR (CREDIT) -->
+    <section id="ruq-kar-view" class="view">
+      <div class="card" style="margin-bottom:14px;">
+        <form id="rk-create-form" class="form-grid" style="grid-template-columns:1.4fr 1fr auto;margin-bottom:10px;">
+          <input type="text" id="rk-customer-name" placeholder="Customer Name" required />
+          <input type="text" id="rk-customer-phone" placeholder="Phone" />
+          <button type="submit" class="btn-ghost" style="background:var(--ink);color:#fff;">Open Tab</button>
+        </form>
+        <div class="rk-bar">
+          <span class="badge" style="background:var(--amber-soft);color:var(--amber);">Open: <b id="rk-stat-customers">0</b></span>
+          <span class="badge" style="background:var(--red-soft);color:var(--red);">Due: <b id="rk-stat-due">₹0</b></span>
+          <div id="rk-customer-chips" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+        </div>
+      </div>
+
+      <div class="split-layout">
+        <div class="tile-grid" id="rk-menu-grid"></div>
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title" id="rk-active-title">Select Account</span>
+            <button type="button" id="rk-delete-acc-btn" class="btn-ghost" disabled>Drop</button>
+          </div>
+          <div class="cart-list" id="rk-active-items"></div>
+          <div class="total-bar">
+            <span>Due</span>
+            <span>₹<span id="rk-active-total">0</span></span>
+          </div>
+          <button type="button" class="btn-primary" id="rk-settle-btn" disabled>Settle Tab</button>
+        </div>
       </div>
     </section>
   </main>
 
-  <div class="md-modal-backdrop" id="pay-modal-backdrop">
-    <div class="md-modal-card">
-      <div class="md-modal-title" id="pay-modal-title">Choose Payment Method</div>
-      <div class="md-modal-meta" id="pay-modal-meta">Select Online or Cash before saving to ledger</div>
-      <div class="pay-choice-grid">
-        <button type="button" class="pay-online-btn" id="pay-online-btn">Online</button>
-        <button type="button" class="pay-cash-btn" id="pay-cash-btn">Cash</button>
+  <!-- PAYMENT MODAL -->
+  <div class="backdrop" id="pay-modal-backdrop">
+    <div class="modal">
+      <div class="card-title" id="pay-modal-title">Bill</div>
+      <div class="muted" id="pay-modal-meta" style="margin-top:2px;">Select payment channel</div>
+      <div class="pay-grid">
+        <button type="button" class="btn-upi" id="pay-online-btn">UPI</button>
+        <button type="button" class="btn-cash" id="pay-cash-btn">MeraGalla (Cash)</button>
       </div>
-      <button type="button" class="md-close-btn" id="pay-cancel-btn" style="width:100%;">Cancel</button>
+      <button type="button" class="btn-ghost" id="pay-cancel-btn" style="width:100%;">Cancel</button>
     </div>
   </div>
 
-  <div class="md-modal-backdrop" id="md-modal-backdrop">
-    <div class="md-modal-card">
-      <div class="md-modal-title" id="md-modal-title">Markdown</div>
-      <div class="md-modal-meta" id="md-modal-meta">Tap 1–10 to apply</div>
-      <div class="md-keypad-grid">
+  <!-- MARKDOWN MODAL -->
+  <div class="backdrop" id="md-modal-backdrop">
+    <div class="modal">
+      <div class="card-title">Discount (₹)</div>
+      <div class="md-grid">
         <button type="button" class="md-num-btn" data-val="1">1</button>
         <button type="button" class="md-num-btn" data-val="2">2</button>
         <button type="button" class="md-num-btn" data-val="3">3</button>
@@ -5035,15 +2952,14 @@ app.get('/', function(req, res) {
         <button type="button" class="md-num-btn" data-val="9">9</button>
         <button type="button" class="md-num-btn" data-val="10">10</button>
       </div>
-      <div class="md-modal-actions">
-        <button type="button" class="md-clear-btn" id="md-clear-btn">Clear MD</button>
-        <button type="button" class="md-close-btn" id="md-close-btn">Cancel</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button type="button" class="btn-ghost" id="md-clear-btn">Clear</button>
+        <button type="button" class="btn-ghost" id="md-close-btn">Close</button>
       </div>
     </div>
   </div>
 
-  <div class="toast" id="toast">Saved to Ledger!</div>
-
+  <div class="toast" id="toast">Saved</div>
   <script src="/app.js"></script>
 </body>
 </html>`);
