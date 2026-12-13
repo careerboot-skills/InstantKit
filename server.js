@@ -214,7 +214,9 @@ function getISTDateString(date) {
 }
 
 function getISTTimeString(date) {
+  if (!date) return '';
   var d = new Date(date);
+  if (isNaN(d.getTime())) return '';
   var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
   return istTime.toISOString().slice(11, 16);
 }
@@ -238,7 +240,9 @@ function getMonSunWeekRange(dateStr) {
 function filterByTimePeriod(entries, fromTime, toTime) {
   if (!fromTime && !toTime) return entries;
   return entries.filter(function(entry) {
+    if (!entry.createdAt) return true;
     var hhmm = getISTTimeString(entry.createdAt);
+    if (!hhmm) return true;
     if (fromTime && hhmm < fromTime) return false;
     if (toTime && hhmm > toTime) return false;
     return true;
@@ -1456,7 +1460,9 @@ function getTodayIST() {
 }
 
 function getISTTimeHHMM(dateStr) {
+  if (!dateStr) return '';
   var d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
   var ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
   return ist.toISOString().slice(11, 16);
 }
@@ -1464,11 +1470,39 @@ function getISTTimeHHMM(dateStr) {
 function filterEntriesByTimeClient(list, fromTime, toTime) {
   return (list || []).filter(function(item) {
     if (!fromTime && !toTime) return true;
+    if (!item.createdAt) return true;
     var hhmm = getISTTimeHHMM(item.createdAt);
+    if (!hhmm) return true;
     if (fromTime && hhmm < fromTime) return false;
     if (toTime && hhmm > toTime) return false;
     return true;
   });
+}
+
+function dedupeEntriesById(serverList, localList) {
+  var seen = {};
+  var merged = [];
+  (serverList || []).forEach(function(item) {
+    var key = item._id ? String(item._id) : ('s_' + merged.length);
+    if (!seen[key]) {
+      seen[key] = true;
+      merged.push(item);
+    }
+  });
+  (localList || []).forEach(function(item) {
+    var id = item._id ? String(item._id) : '';
+    if (id && seen[id]) return;
+    var isDuplicateOfServer = (serverList || []).some(function(s) {
+      return Number(s.totalAmount || s.amount || 0) === Number(item.totalAmount || item.amount || 0) &&
+        String(s.dateStr || '') === String(item.dateStr || '') &&
+        Math.abs(new Date(s.createdAt || 0).getTime() - new Date(item.createdAt || 0).getTime()) < 5000;
+    });
+    if (!isDuplicateOfServer) {
+      if (id) seen[id] = true;
+      merged.push(item);
+    }
+  });
+  return merged;
 }
 
 function shiftDateStrClient(dateStr, deltaDays) {
@@ -2275,18 +2309,25 @@ function recalculateTallyUI() {
   var cashCounted = parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0;
   var upiReceived = parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0;
 
-  var expectedMeraGalla = r2(openingCash + tallyState.cashSales - tallyState.cashExpenses);
+  // Exact Cash in Hand from book entries: Opening + Cash Sales - Cash Expenses
+  var cashInHand = r2(openingCash + tallyState.cashSales - tallyState.cashExpenses);
   var expectedUpi = r2(tallyState.upiSales - tallyState.upiExpenses);
 
-  var gallaDiff = r2(cashCounted - expectedMeraGalla);
+  var gallaDiff = r2(cashCounted - cashInHand);
   var upiDiff = r2(upiReceived - expectedUpi);
 
-  setText('tally-book-galla', '₹' + expectedMeraGalla.toFixed(0));
+  setText('tally-cash-in-hand', '₹' + cashInHand.toFixed(0));
+  setText('tally-book-galla', '₹' + cashInHand.toFixed(0));
   setText('tally-book-upi', '₹' + expectedUpi.toFixed(0));
   setText('tally-cash-sales', '₹' + tallyState.cashSales.toFixed(0));
   setText('tally-upi-sales', '₹' + tallyState.upiSales.toFixed(0));
   setText('tally-cash-out', '₹' + tallyState.cashExpenses.toFixed(0));
   setText('tally-upi-out', '₹' + tallyState.upiExpenses.toFixed(0));
+
+  var cashHandEl = byId('tally-cash-in-hand');
+  if (cashHandEl) {
+    cashHandEl.style.color = cashInHand >= 0 ? 'var(--green)' : 'var(--red)';
+  }
 
   var gallaBadge = byId('galla-status-badge');
   if (gallaBadge) {
@@ -2383,8 +2424,8 @@ function loadTallySection() {
     fetch('/api/expenses?date=' + encodeURIComponent(dateStr) + timeQuery).then(function(r) { return r.ok ? r.json() : { expenses: [] }; }).catch(function() { return { expenses: [] }; }),
     fetch('/api/tally?date=' + encodeURIComponent(dateStr)).then(function(r) { return r.ok ? r.json() : { tally: null }; }).catch(function() { return { tally: null }; })
   ]).then(function(results) {
-    var allSales = (results[0].entries || []).concat(localEntries);
-    var allExps = (results[1].expenses || []).concat(localExps);
+    var allSales = dedupeEntriesById(results[0].entries || [], localEntries);
+    var allExps = dedupeEntriesById(results[1].expenses || [], localExps);
     var t = results[2].tally || getLocalTallyMap()[dateStr] || null;
 
     var cSales = 0, uSales = 0;
@@ -2401,10 +2442,10 @@ function loadTallySection() {
       else cExp += a;
     });
 
-    tallyState.cashSales = cSales;
-    tallyState.upiSales = uSales;
-    tallyState.cashExpenses = cExp;
-    tallyState.upiExpenses = uExp;
+    tallyState.cashSales = r2(cSales);
+    tallyState.upiSales = r2(uSales);
+    tallyState.cashExpenses = r2(cExp);
+    tallyState.upiExpenses = r2(uExp);
 
     if (t) {
       if (byId('tally-opening-cash')) byId('tally-opening-cash').value = Number(t.openingCash || 0);
@@ -2689,7 +2730,7 @@ function loadLedger() {
   fetch('/api/ledger' + buildFilterQuery())
     .then(function(res) { if (!res.ok) throw new Error(); return res.json(); })
     .then(function(data) {
-      var combined = (data.entries || []).concat(localEntries);
+      var combined = dedupeEntriesById(data.entries || [], localEntries);
       combined.sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
       renderLedgerRows(combined);
       loadGrowthAndProfit(combined);
@@ -2824,9 +2865,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
   on('auto-match-btn', 'click', function() {
     var openingCash = parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0;
-    var expectedGalla = r2(openingCash + tallyState.cashSales - tallyState.cashExpenses);
+    var cashInHand = r2(openingCash + tallyState.cashSales - tallyState.cashExpenses);
     var expectedUpi = r2(tallyState.upiSales - tallyState.upiExpenses);
-    if (byId('tally-cash-counted')) byId('tally-cash-counted').value = expectedGalla;
+    if (byId('tally-cash-counted')) byId('tally-cash-counted').value = cashInHand;
     if (byId('tally-upi-received')) byId('tally-upi-received').value = expectedUpi;
     recalculateTallyUI();
     saveTallySection();
@@ -3285,17 +3326,20 @@ app.get('/', function(req, res) {
 
     .channel-metrics {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
       text-align: center;
+    }
+    @media (max-width: 480px) {
+      .channel-metrics { grid-template-columns: repeat(2, 1fr); }
     }
     .cm-box {
       background: var(--surface);
       padding: 8px 6px;
       border-radius: 9px;
     }
-    .cm-lbl { font-size: 0.66rem; color: var(--muted); text-transform: uppercase; font-weight: 700; }
-    .cm-val { font-size: 0.96rem; font-weight: 800; margin-top: 2px; }
+    .cm-lbl { font-size: 0.64rem; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+    .cm-val { font-size: 0.94rem; font-weight: 800; margin-top: 2px; }
 
     .card-panel {
       background: var(--surface);
@@ -3772,6 +3816,7 @@ app.get('/', function(req, res) {
             <div class="channel-metrics">
               <div class="cm-box"><div class="cm-lbl">Cash In</div><div class="cm-val pos-val" id="tally-cash-sales">₹0</div></div>
               <div class="cm-box"><div class="cm-lbl">Cash Out</div><div class="cm-val neg-val" id="tally-cash-out">₹0</div></div>
+              <div class="cm-box"><div class="cm-lbl">Cash in Hand</div><div class="cm-val pos-val" id="tally-cash-in-hand">₹0</div></div>
               <div class="cm-box"><div class="cm-lbl">Book Galla</div><div class="cm-val" style="color:var(--accent);" id="tally-book-galla">₹0</div></div>
             </div>
           </div>
