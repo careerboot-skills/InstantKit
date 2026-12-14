@@ -328,10 +328,21 @@ function getISTDateString(date) {
   return istTime.toISOString().slice(0, 10);
 }
 
-function getISTTimeString(date) {
+function getISTDateTimeParts(date) {
   var d = new Date(date);
+  if (isNaN(d.getTime())) {
+    return { dateStr: '', timeStr: '' };
+  }
   var istTime = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));
-  return istTime.toISOString().slice(11, 16);
+  var iso = istTime.toISOString();
+  return {
+    dateStr: iso.slice(0, 10),
+    timeStr: iso.slice(11, 16)
+  };
+}
+
+function getISTTimeString(date) {
+  return getISTDateTimeParts(date).timeStr;
 }
 
 function shiftDateStr(dateStr, deltaDays) {
@@ -350,14 +361,78 @@ function getMonSunWeekRange(dateStr) {
   return { start: start, end: end };
 }
 
-function filterByTimePeriod(entries, fromTime, toTime) {
-  if (!fromTime && !toTime) return entries;
+function normalizeFilterQueryParams(query) {
+  var q = query || {};
+  var legacyDate = q.date ? String(q.date).slice(0, 10) : '';
+  var fromDate = q.fromDate ? String(q.fromDate).slice(0, 10) : legacyDate;
+  var toDate = q.toDate ? String(q.toDate).slice(0, 10) : legacyDate;
+  var fromTime = q.fromTime ? String(q.fromTime).slice(0, 5) : '';
+  var toTime = q.toTime ? String(q.toTime).slice(0, 5) : '';
+  return {
+    fromDate: fromDate,
+    toDate: toDate,
+    fromTime: fromTime,
+    toTime: toTime
+  };
+}
+
+function filterByDateTimeWindow(entries, params) {
+  var p = params || {};
+  var fromDate = p.fromDate || '';
+  var toDate = p.toDate || '';
+  var fromTime = p.fromTime || '';
+  var toTime = p.toTime || '';
+
+  if (!fromDate && !toDate && !fromTime && !toTime) return entries;
+
+  var startKey = fromDate ? (fromDate + 'T' + (fromTime || '00:00')) : '';
+  var endKey = toDate ? (toDate + 'T' + (toTime || '23:59')) : '';
+
   return entries.filter(function(entry) {
-    var hhmm = getISTTimeString(entry.createdAt);
-    if (fromTime && hhmm < fromTime) return false;
-    if (toTime && hhmm > toTime) return false;
+    var parts = getISTDateTimeParts(entry.createdAt);
+    var entryDate = parts.dateStr || String(entry.dateStr || '').slice(0, 10);
+    var entryTime = parts.timeStr || '00:00';
+    var entryKey = entryDate + 'T' + entryTime;
+
+    if (startKey && entryKey < startKey) return false;
+    if (endKey && entryKey > endKey) return false;
+
+    if (!fromDate && !toDate) {
+      if (fromTime && toTime && fromTime > toTime) {
+        if (entryTime < fromTime && entryTime > toTime) return false;
+      } else {
+        if (fromTime && entryTime < fromTime) return false;
+        if (toTime && entryTime > toTime) return false;
+      }
+    }
     return true;
   });
+}
+
+function filterPurchasesByDateRange(purchases, params) {
+  var p = params || {};
+  var fromDate = p.fromDate || '';
+  var toDate = p.toDate || '';
+  if (!fromDate && !toDate) return purchases;
+  return purchases.filter(function(pur) {
+    var d = String(pur.dateStr || '').slice(0, 10);
+    if (fromDate && d < fromDate) return false;
+    if (toDate && d > toDate) return false;
+    return true;
+  });
+}
+
+function buildMongoDateBoundsFilter(params) {
+  var p = params || {};
+  var filter = {};
+  if (p.fromDate && p.toDate) {
+    filter.dateStr = { $gte: p.fromDate, $lte: p.toDate };
+  } else if (p.fromDate) {
+    filter.dateStr = { $gte: p.fromDate };
+  } else if (p.toDate) {
+    filter.dateStr = { $lte: p.toDate };
+  }
+  return filter;
 }
 
 function normalizeRuqKarItems(rawItems) {
@@ -503,7 +578,7 @@ function calcGrowth(currentVal, prevVal) {
 }
 
 function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateStr, fromTime, toTime) {
-  var filteredSales = filterByTimePeriod(salesEntries, fromTime, toTime);
+  var filteredSales = filterByDateTimeWindow(salesEntries, { fromTime: fromTime, toTime: toTime });
 
   var sameDayPrevStr = shiftDateStr(anchorDateStr, -7);
   var monSunWeek = getMonSunWeekRange(anchorDateStr);
@@ -701,12 +776,10 @@ app.post('/api/ledger', async function(req, res) {
 
 app.get('/api/ledger', async function(req, res) {
   try {
-    var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date);
-    }
-    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
-    entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime).map(function(entry) {
+    var params = normalizeFilterQueryParams(req.query);
+    var filter = buildMongoDateBoundsFilter(params);
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
+    entries = filterByDateTimeWindow(entries, params).map(function(entry) {
       return Object.assign({}, entry, {
         paymentMethod: normalizePaymentMethod(entry.paymentMethod),
         items: (entry.items || []).map(function(i) {
@@ -759,12 +832,10 @@ app.post('/api/purchases', async function(req, res) {
 
 app.get('/api/purchases', async function(req, res) {
   try {
-    var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date);
-    }
-    var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
-    purchases = purchases.map(function(p) {
+    var params = normalizeFilterQueryParams(req.query);
+    var filter = buildMongoDateBoundsFilter(params);
+    var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
+    purchases = filterPurchasesByDateRange(purchases, params).map(function(p) {
       var cls = classifyExpenseType(p.rawName, p.note);
       return Object.assign({}, p, {
         expenseType: p.expenseType || cls.type
@@ -1031,7 +1102,8 @@ app.delete('/api/ruq-kar/:id', async function(req, res) {
 
 app.get('/api/ledger/growth', async function(req, res) {
   try {
-    var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
+    var params = normalizeFilterQueryParams(req.query);
+    var anchorDate = params.toDate || params.fromDate || getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
     var salesEntries = await LedgerEntry.find({
       dateStr: { $gte: minDate, $lte: anchorDate }
@@ -1044,8 +1116,8 @@ app.get('/api/ledger/growth', async function(req, res) {
       salesEntries,
       purchaseEntries,
       anchorDate,
-      req.query.fromTime,
-      req.query.toTime
+      params.fromTime,
+      params.toTime
     );
     res.json(analytics);
   } catch (err) {
@@ -1066,16 +1138,15 @@ app.delete('/api/ledger/:id', async function(req, res) {
 
 app.get('/api/ledger/export', async function(req, res) {
   try {
-    var filter = {};
-    if (req.query.date) {
-      filter.dateStr = String(req.query.date);
-    }
-    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
-    entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime);
+    var params = normalizeFilterQueryParams(req.query);
+    var filter = buildMongoDateBoundsFilter(params);
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(3000).lean();
+    entries = filterByDateTimeWindow(entries, params);
 
-    var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
+    var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(3000).lean();
+    purchases = filterPurchasesByDateRange(purchases, params);
 
-    var anchorDate = req.query.date ? String(req.query.date) : getISTDateString();
+    var anchorDate = params.toDate || params.fromDate || getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
     var growthSales = await LedgerEntry.find({
       dateStr: { $gte: minDate, $lte: anchorDate }
@@ -1088,8 +1159,8 @@ app.get('/api/ledger/export', async function(req, res) {
       growthSales,
       growthPurchases,
       anchorDate,
-      req.query.fromTime,
-      req.query.toTime
+      params.fromTime,
+      params.toTime
     );
 
     var totalBills = entries.length;
@@ -1181,8 +1252,9 @@ app.get('/api/ledger/export', async function(req, res) {
     titleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
     titleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
 
-    var filterLabel = 'Date: ' + (req.query.date || 'All Dates') +
-      ' | Time: ' + (req.query.fromTime || '00:00') + ' to ' + (req.query.toTime || '23:59');
+    var fromDisplay = (params.fromDate || 'Beginning') + ' ' + (params.fromTime || '00:00');
+    var toDisplay = (params.toDate || 'Latest') + ' ' + (params.toTime || '23:59');
+    var filterLabel = 'From: ' + fromDisplay + '  |  To: ' + toDisplay;
     var subRow = summarySheet.addRow([filterLabel]);
     summarySheet.mergeCells('A2:D2');
     subRow.height = 22;
@@ -1652,7 +1724,10 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     });
 
-    var fileName = 'Sales_Ledger_' + (req.query.date || 'All') + '.xlsx';
+    var rangeTag = (params.fromDate && params.toDate)
+      ? (params.fromDate === params.toDate ? params.fromDate : (params.fromDate + '_to_' + params.toDate))
+      : (params.fromDate || params.toDate || 'All');
+    var fileName = 'Sales_Ledger_' + rangeTag + '.xlsx';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="' + fileName + '"');
 
@@ -1699,10 +1774,66 @@ const CLIENT_APP_JS = [
   "  return ist.toISOString().slice(0, 10);",
   "}",
   "",
-  "function getISTTimeHHMM(dateStr) {",
+  "function getISTDateAndTimeClient(dateStr) {",
   "  var d = new Date(dateStr);",
+  "  if (isNaN(d.getTime())) {",
+  "    return { dateStr: '', timeStr: '' };",
+  "  }",
   "  var ist = new Date(d.getTime() + (5.5 * 60 * 60 * 1000));",
-  "  return ist.toISOString().slice(11, 16);",
+  "  var iso = ist.toISOString();",
+  "  return {",
+  "    dateStr: iso.slice(0, 10),",
+  "    timeStr: iso.slice(11, 16)",
+  "  };",
+  "}",
+  "",
+  "function getISTTimeHHMM(dateStr) {",
+  "  return getISTDateAndTimeClient(dateStr).timeStr;",
+  "}",
+  "",
+  "function getLedgerFilterState() {",
+  "  var fromDate = byId('filter-from-date') ? byId('filter-from-date').value : '';",
+  "  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';",
+  "  var toDate = byId('filter-to-date') ? byId('filter-to-date').value : '';",
+  "  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';",
+  "  return {",
+  "    fromDate: fromDate,",
+  "    fromTime: fromTime,",
+  "    toDate: toDate,",
+  "    toTime: toTime",
+  "  };",
+  "}",
+  "",
+  "function matchesLedgerDateTimeWindow(entry, state) {",
+  "  var s = state || getLedgerFilterState();",
+  "  var parts = getISTDateAndTimeClient(entry.createdAt);",
+  "  var entryDate = parts.dateStr || String(entry.dateStr || '').slice(0, 10);",
+  "  var entryTime = parts.timeStr || '00:00';",
+  "  var entryKey = entryDate + 'T' + entryTime;",
+  "",
+  "  var startKey = s.fromDate ? (s.fromDate + 'T' + (s.fromTime || '00:00')) : '';",
+  "  var endKey = s.toDate ? (s.toDate + 'T' + (s.toTime || '23:59')) : '';",
+  "",
+  "  if (startKey && entryKey < startKey) return false;",
+  "  if (endKey && entryKey > endKey) return false;",
+  "",
+  "  if (!s.fromDate && !s.toDate) {",
+  "    if (s.fromTime && s.toTime && s.fromTime > s.toTime) {",
+  "      if (entryTime < s.fromTime && entryTime > s.toTime) return false;",
+  "    } else {",
+  "      if (s.fromTime && entryTime < s.fromTime) return false;",
+  "      if (s.toTime && entryTime > s.toTime) return false;",
+  "    }",
+  "  }",
+  "  return true;",
+  "}",
+  "",
+  "function matchesPurchaseDateRange(pur, state) {",
+  "  var s = state || getLedgerFilterState();",
+  "  var d = String(pur.dateStr || '').slice(0, 10);",
+  "  if (s.fromDate && d < s.fromDate) return false;",
+  "  if (s.toDate && d > s.toDate) return false;",
+  "  return true;",
   "}",
   "",
   "function shiftDateStrClient(dateStr, deltaDays) {",
@@ -3087,9 +3218,29 @@ const CLIENT_APP_JS = [
   "}",
   "",
   "function resetFilters() {",
-  "  if (byId('filter-date')) byId('filter-date').value = '';",
+  "  if (byId('filter-from-date')) byId('filter-from-date').value = '';",
   "  if (byId('filter-from-time')) byId('filter-from-time').value = '';",
+  "  if (byId('filter-to-date')) byId('filter-to-date').value = '';",
   "  if (byId('filter-to-time')) byId('filter-to-time').value = '';",
+  "  loadLedger();",
+  "}",
+  "",
+  "function setTodayFilterPreset() {",
+  "  var today = getTodayIST();",
+  "  if (byId('filter-from-date')) byId('filter-from-date').value = today;",
+  "  if (byId('filter-from-time')) byId('filter-from-time').value = '';",
+  "  if (byId('filter-to-date')) byId('filter-to-date').value = today;",
+  "  if (byId('filter-to-time')) byId('filter-to-time').value = '';",
+  "  loadLedger();",
+  "}",
+  "",
+  "function setShopShiftPreset() {",
+  "  var today = getTodayIST();",
+  "  var tomorrow = shiftDateStrClient(today, 1);",
+  "  if (byId('filter-from-date')) byId('filter-from-date').value = today;",
+  "  if (byId('filter-from-time')) byId('filter-from-time').value = '06:00';",
+  "  if (byId('filter-to-date')) byId('filter-to-date').value = tomorrow;",
+  "  if (byId('filter-to-time')) byId('filter-to-time').value = '02:00';",
   "  loadLedger();",
   "}",
   "",
@@ -3167,10 +3318,10 @@ const CLIENT_APP_JS = [
   "}",
   "",
   "function loadGrowthAndProfit(combinedSales) {",
-  "  var dateVal = byId('filter-date') ? byId('filter-date').value : '';",
-  "  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';",
-  "  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';",
-  "  var anchorDate = dateVal || getTodayIST();",
+  "  var state = getLedgerFilterState();",
+  "  var fromTime = state.fromTime;",
+  "  var toTime = state.toTime;",
+  "  var anchorDate = state.toDate || state.fromDate || getTodayIST();",
   "  var monSunWeek = getMonSunWeekRangeClient(anchorDate);",
   "",
   "  fetch('/api/ledger/growth' + buildFilterQuery())",
@@ -3298,12 +3449,11 @@ const CLIENT_APP_JS = [
   "}",
   "",
   "function loadPurchases() {",
-  "  var dateVal = byId('filter-date') ? byId('filter-date').value : '';",
-  "  var query = dateVal ? ('?date=' + encodeURIComponent(dateVal)) : '';",
+  "  var state = getLedgerFilterState();",
+  "  var query = buildFilterQuery();",
   "",
   "  var localPur = getLocalPurchases().filter(function(p) {",
-  "    if (dateVal && p.dateStr !== dateVal) return false;",
-  "    return true;",
+  "    return matchesPurchaseDateRange(p, state);",
   "  });",
   "",
   "  fetch('/api/purchases' + query)",
@@ -3334,7 +3484,8 @@ const CLIENT_APP_JS = [
   "  var rawName = nameInput ? nameInput.value.trim() : '';",
   "  var amount = amtInput ? parseFloat(amtInput.value) : NaN;",
   "  var note = noteInput ? noteInput.value.trim() : '';",
-  "  var dateStr = (dateInput && dateInput.value) || (byId('filter-date') && byId('filter-date').value) || getTodayIST();",
+  "  var state = getLedgerFilterState();",
+  "  var dateStr = (dateInput && dateInput.value) || state.fromDate || state.toDate || getTodayIST();",
   "",
   "  if (!rawName || isNaN(amount) || amount <= 0) {",
   "    showToast('Enter raw item & valid amount');",
@@ -3389,29 +3540,22 @@ const CLIENT_APP_JS = [
   "",
   "function buildFilterQuery() {",
   "  var params = [];",
-  "  var dateVal = byId('filter-date') ? byId('filter-date').value : '';",
-  "  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';",
-  "  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';",
+  "  var state = getLedgerFilterState();",
   "",
-  "  if (dateVal) params.push('date=' + encodeURIComponent(dateVal));",
-  "  if (fromTime) params.push('fromTime=' + encodeURIComponent(fromTime));",
-  "  if (toTime) params.push('toTime=' + encodeURIComponent(toTime));",
+  "  if (state.fromDate) params.push('fromDate=' + encodeURIComponent(state.fromDate));",
+  "  if (state.fromTime) params.push('fromTime=' + encodeURIComponent(state.fromTime));",
+  "  if (state.toDate) params.push('toDate=' + encodeURIComponent(state.toDate));",
+  "  if (state.toTime) params.push('toTime=' + encodeURIComponent(state.toTime));",
   "",
   "  return params.length > 0 ? '?' + params.join('&') : '';",
   "}",
   "",
   "function loadLedger() {",
-  "  var dateVal = byId('filter-date') ? byId('filter-date').value : '';",
-  "  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';",
-  "  var toTime = byId('filter-to-time') ? byId('filter-to-time').value : '';",
+  "  var state = getLedgerFilterState();",
   "  var url = '/api/ledger' + buildFilterQuery();",
   "",
   "  var localEntries = getLocalEntries().filter(function(e) {",
-  "    if (dateVal && e.dateStr !== dateVal) return false;",
-  "    var hhmm = getISTTimeHHMM(e.createdAt);",
-  "    if (fromTime && hhmm < fromTime) return false;",
-  "    if (toTime && hhmm > toTime) return false;",
-  "    return true;",
+  "    return matchesLedgerDateTimeWindow(e, state);",
   "  });",
   "",
   "  fetch(url)",
@@ -3455,11 +3599,14 @@ const CLIENT_APP_JS = [
   "      return res.blob();",
   "    })",
   "    .then(function(blob) {",
-  "      var dateVal = (byId('filter-date') && byId('filter-date').value) || 'All';",
+  "      var state = getLedgerFilterState();",
+  "      var rangeTag = (state.fromDate && state.toDate)",
+  "        ? (state.fromDate === state.toDate ? state.fromDate : (state.fromDate + '_to_' + state.toDate))",
+  "        : (state.fromDate || state.toDate || 'All');",
   "      var downloadUrl = window.URL.createObjectURL(blob);",
   "      var a = document.createElement('a');",
   "      a.href = downloadUrl;",
-  "      a.download = 'Sales_Ledger_' + dateVal + '.xlsx';",
+  "      a.download = 'Sales_Ledger_' + rangeTag + '.xlsx';",
   "      document.body.appendChild(a);",
   "      a.click();",
   "      a.remove();",
@@ -3497,7 +3644,8 @@ const CLIENT_APP_JS = [
   "document.addEventListener('DOMContentLoaded', function() {",
   "  try {",
   "    var today = getTodayIST();",
-  "    if (byId('filter-date')) byId('filter-date').value = today;",
+  "    if (byId('filter-from-date')) byId('filter-from-date').value = today;",
+  "    if (byId('filter-to-date')) byId('filter-to-date').value = today;",
   "    if (byId('pur-date')) byId('pur-date').value = today;",
   "    if (byId('tally-date')) byId('tally-date').value = today;",
   "    if (byId('inv-date')) byId('inv-date').value = today;",
@@ -3553,9 +3701,19 @@ const CLIENT_APP_JS = [
   "",
   "    on('clear-btn', 'click', clearCart);",
   "    on('save-btn', 'click', saveToLedger);",
-  "    on('filter-date', 'change', loadLedger);",
+  "    on('filter-from-date', 'change', function() {",
+  "      var fromD = byId('filter-from-date').value;",
+  "      var toEl = byId('filter-to-date');",
+  "      if (fromD && toEl && (!toEl.value || toEl.value < fromD)) {",
+  "        toEl.value = fromD;",
+  "      }",
+  "      loadLedger();",
+  "    });",
   "    on('filter-from-time', 'change', loadLedger);",
+  "    on('filter-to-date', 'change', loadLedger);",
   "    on('filter-to-time', 'change', loadLedger);",
+  "    on('today-date-btn', 'click', setTodayFilterPreset);",
+  "    on('shift-date-btn', 'click', setShopShiftPreset);",
   "    on('reset-date-btn', 'click', resetFilters);",
   "    on('export-excel-btn', 'click', exportExcel);",
   "    on('purchase-form', 'submit', addPurchaseEntry);",
@@ -4336,13 +4494,50 @@ app.get('/', function(req, res) {
     .date-filter {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
     }
 
+    .dt-range-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 10px;
+      flex-wrap: wrap;
+    }
+
+    .dt-group-badge {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-right: 2px;
+    }
+
     .filter-label {
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .preset-btn {
+      background: var(--surface-light);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
     input[type="date"],
@@ -4722,13 +4917,23 @@ app.get('/', function(req, res) {
       <div class="ledger-controls">
         <div class="filter-row">
           <div class="date-filter">
-            <span class="filter-label">Date:</span>
-            <input type="date" id="filter-date" />
-            <span class="filter-label">From:</span>
-            <input type="time" id="filter-from-time" />
-            <span class="filter-label">To:</span>
-            <input type="time" id="filter-to-time" />
-            <button type="button" id="reset-date-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All</button>
+            <div class="dt-range-group">
+              <span class="dt-group-badge">Shop Open</span>
+              <span class="filter-label">Date from:</span>
+              <input type="date" id="filter-from-date" />
+              <span class="filter-label">Time from:</span>
+              <input type="time" id="filter-from-time" />
+            </div>
+            <div class="dt-range-group">
+              <span class="dt-group-badge">Shop Close</span>
+              <span class="filter-label">Date to:</span>
+              <input type="date" id="filter-to-date" />
+              <span class="filter-label">Time to:</span>
+              <input type="time" id="filter-to-time" />
+            </div>
+            <button type="button" id="today-date-btn" class="preset-btn">Today</button>
+            <button type="button" id="shift-date-btn" class="preset-btn" title="Today 06:00 AM to Next Day 02:00 AM">Late-Night Shift</button>
+            <button type="button" id="reset-date-btn" class="preset-btn">All</button>
           </div>
           <button type="button" id="export-excel-btn" class="export-btn">Export Excel (.xlsx)</button>
         </div>
