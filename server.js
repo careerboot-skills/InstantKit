@@ -262,6 +262,7 @@ const ledgerEntrySchema = new mongoose.Schema({
   totalAmount: { type: Number, required: true },
   totalQty: { type: Number, required: true },
   dateStr: { type: String, required: true },
+  timeStr: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -270,7 +271,9 @@ const purchaseEntrySchema = new mongoose.Schema({
   amount: { type: Number, required: true },
   note: { type: String, default: '' },
   expenseType: { type: String, enum: ['Personal', 'Operational'], default: 'Operational' },
+  paymentMethod: { type: String, enum: ['CASH', 'ONLINE'], default: 'CASH' },
   dateStr: { type: String, required: true },
+  timeStr: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now }
 });
 
@@ -342,7 +345,40 @@ function getISTDateTimeParts(date) {
 }
 
 function getISTTimeString(date) {
-  return getISTDateTimeParts(date).timeStr;
+  return getISTDateTimeParts(date || new Date()).timeStr;
+}
+
+function buildCreatedAtFromIST(dateStr, timeStr) {
+  var cleanDate = String(dateStr || '').slice(0, 10);
+  var cleanTime = String(timeStr || '').slice(0, 5);
+  if (!cleanDate) return new Date();
+  if (!cleanTime) {
+    var nowParts = getISTDateTimeParts(new Date());
+    if (cleanDate === nowParts.dateStr) {
+      return new Date();
+    }
+    cleanTime = nowParts.timeStr || '12:00';
+  }
+  var parsed = new Date(cleanDate + 'T' + cleanTime + ':00+05:30');
+  return isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+function formatISTDateTimeDisplay(createdAt, fallbackDateStr, fallbackTimeStr) {
+  if (createdAt) {
+    var d = new Date(createdAt);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+      });
+    }
+  }
+  return (fallbackDateStr || '') + (fallbackTimeStr ? (' ' + fallbackTimeStr) : '');
 }
 
 function shiftDateStr(dateStr, deltaDays) {
@@ -391,7 +427,7 @@ function filterByDateTimeWindow(entries, params) {
   return entries.filter(function(entry) {
     var parts = getISTDateTimeParts(entry.createdAt);
     var entryDate = parts.dateStr || String(entry.dateStr || '').slice(0, 10);
-    var entryTime = parts.timeStr || '00:00';
+    var entryTime = String(entry.timeStr || '').slice(0, 5) || parts.timeStr || '00:00';
     var entryKey = entryDate + 'T' + entryTime;
 
     if (startKey && entryKey < startKey) return false;
@@ -405,19 +441,6 @@ function filterByDateTimeWindow(entries, params) {
         if (toTime && entryTime > toTime) return false;
       }
     }
-    return true;
-  });
-}
-
-function filterPurchasesByDateRange(purchases, params) {
-  var p = params || {};
-  var fromDate = p.fromDate || '';
-  var toDate = p.toDate || '';
-  if (!fromDate && !toDate) return purchases;
-  return purchases.filter(function(pur) {
-    var d = String(pur.dateStr || '').slice(0, 10);
-    if (fromDate && d < fromDate) return false;
-    if (toDate && d > toDate) return false;
     return true;
   });
 }
@@ -510,7 +533,7 @@ async function addStockToInventoryItem(menuItem, qty, note, dateStr) {
     productName: menuItem.name,
     price: menuItem.price,
     stockQty: addQty,
-    note: note || 'Auto-added from Purchase Book',
+    note: note || 'Auto-added from Expenses',
     dateStr: dateStr || getISTDateString()
   });
   await created.save();
@@ -525,7 +548,7 @@ async function syncPurchaseToInventory(rawName, note, dateStr) {
     var saved = await addStockToInventoryItem(
       m.menuItem,
       m.qty,
-      note ? ('Purchase: ' + note) : ('Purchase: ' + rawName),
+      note ? ('Expense: ' + note) : ('Expense: ' + rawName),
       dateStr
     );
     if (saved) {
@@ -579,6 +602,7 @@ function calcGrowth(currentVal, prevVal) {
 
 function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateStr, fromTime, toTime) {
   var filteredSales = filterByDateTimeWindow(salesEntries, { fromTime: fromTime, toTime: toTime });
+  var filteredPurchases = filterByDateTimeWindow(purchaseEntries || [], { fromTime: fromTime, toTime: toTime });
 
   var sameDayPrevStr = shiftDateStr(anchorDateStr, -7);
   var monSunWeek = getMonSunWeekRange(anchorDateStr);
@@ -610,7 +634,7 @@ function computeAnalyticsFromEntries(salesEntries, purchaseEntries, anchorDateSt
   var curWeekPur = 0;
   var curMonthPur = 0;
 
-  (purchaseEntries || []).forEach(function(p) {
+  filteredPurchases.forEach(function(p) {
     var d = p.dateStr;
     var amt = Number(p.amount || 0);
     if (d === anchorDateStr) curDayPur += amt;
@@ -737,6 +761,9 @@ app.post('/api/ledger', async function(req, res) {
     }
 
     var paymentMethod = normalizePaymentMethod(req.body && req.body.paymentMethod);
+    var now = new Date();
+    var parts = getISTDateTimeParts(now);
+
     var totalAmount = 0;
     var totalQty = 0;
     var formattedItems = items.map(function(item) {
@@ -762,7 +789,9 @@ app.post('/api/ledger', async function(req, res) {
       paymentMethod: paymentMethod,
       totalAmount: totalAmount,
       totalQty: totalQty,
-      dateStr: getISTDateString()
+      dateStr: parts.dateStr || getISTDateString(now),
+      timeStr: parts.timeStr || getISTTimeString(now),
+      createdAt: now
     });
 
     await entry.save();
@@ -780,7 +809,10 @@ app.get('/api/ledger', async function(req, res) {
     var filter = buildMongoDateBoundsFilter(params);
     var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
     entries = filterByDateTimeWindow(entries, params).map(function(entry) {
+      var parts = getISTDateTimeParts(entry.createdAt);
       return Object.assign({}, entry, {
+        dateStr: entry.dateStr || parts.dateStr,
+        timeStr: entry.timeStr || parts.timeStr,
         paymentMethod: normalizePaymentMethod(entry.paymentMethod),
         items: (entry.items || []).map(function(i) {
           return Object.assign({}, i, {
@@ -799,22 +831,33 @@ app.get('/api/ledger', async function(req, res) {
 
 app.post('/api/purchases', async function(req, res) {
   try {
-    var rawName = String((req.body && req.body.rawName) || '').trim();
-    var amount = Number(req.body && req.body.amount);
-    var note = String((req.body && req.body.note) || '').trim();
-    var dateStr = (req.body && req.body.dateStr) ? String(req.body.dateStr).slice(0, 10) : getISTDateString();
+    var body = req.body || {};
+    var rawName = String(body.rawName || '').trim();
+    var amount = Number(body.amount);
+    var note = String(body.note || '').trim();
+    var nowParts = getISTDateTimeParts(new Date());
+    var dateStr = body.dateStr ? String(body.dateStr).slice(0, 10) : nowParts.dateStr;
+    var timeStr = body.timeStr ? String(body.timeStr).slice(0, 5) : nowParts.timeStr;
+    var createdAt = buildCreatedAtFromIST(dateStr, timeStr);
+    var paymentMethod = normalizePaymentMethod(body.paymentMethod);
 
     if (!rawName || isNaN(amount) || amount <= 0) {
-      return res.status(400).json({ error: 'Raw item name and positive amount are required' });
+      return res.status(400).json({ error: 'Expense name and positive amount are required' });
     }
 
     var expClass = classifyExpenseType(rawName, note);
+    var requestedType = String(body.expenseType || '').trim();
+    var finalType = (requestedType === 'Personal' || requestedType === 'Operational') ? requestedType : expClass.type;
+
     var purchase = new PurchaseEntry({
       rawName: rawName,
       amount: Math.round(amount * 100) / 100,
       note: note,
-      expenseType: expClass.type,
-      dateStr: dateStr
+      expenseType: finalType,
+      paymentMethod: paymentMethod,
+      dateStr: dateStr,
+      timeStr: timeStr,
+      createdAt: createdAt
     });
 
     await purchase.save();
@@ -825,8 +868,8 @@ app.post('/api/purchases', async function(req, res) {
       addedInventory: addedInventory
     });
   } catch (err) {
-    console.error('Purchase save error:', err);
-    res.status(500).json({ error: 'Failed to save purchase entry' });
+    console.error('Expense save error:', err);
+    res.status(500).json({ error: 'Failed to save expense entry' });
   }
 });
 
@@ -835,16 +878,20 @@ app.get('/api/purchases', async function(req, res) {
     var params = normalizeFilterQueryParams(req.query);
     var filter = buildMongoDateBoundsFilter(params);
     var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
-    purchases = filterPurchasesByDateRange(purchases, params).map(function(p) {
+    purchases = filterByDateTimeWindow(purchases, params).map(function(p) {
       var cls = classifyExpenseType(p.rawName, p.note);
+      var parts = getISTDateTimeParts(p.createdAt);
       return Object.assign({}, p, {
-        expenseType: p.expenseType || cls.type
+        dateStr: p.dateStr || parts.dateStr,
+        timeStr: p.timeStr || parts.timeStr,
+        expenseType: p.expenseType || cls.type,
+        paymentMethod: normalizePaymentMethod(p.paymentMethod)
       });
     });
     res.json({ purchases: purchases });
   } catch (err) {
-    console.error('Purchase fetch error:', err);
-    res.status(500).json({ error: 'Failed to fetch purchases' });
+    console.error('Expense fetch error:', err);
+    res.status(500).json({ error: 'Failed to fetch expenses' });
   }
 });
 
@@ -853,16 +900,55 @@ app.delete('/api/purchases/:id', async function(req, res) {
     await PurchaseEntry.findByIdAndDelete(req.params.id);
     res.json({ success: true });
   } catch (err) {
-    console.error('Purchase delete error:', err);
-    res.status(500).json({ error: 'Failed to delete purchase entry' });
+    console.error('Expense delete error:', err);
+    res.status(500).json({ error: 'Failed to delete expense entry' });
   }
 });
 
 app.get('/api/tally', async function(req, res) {
   try {
-    var dateStr = req.query.date ? String(req.query.date).slice(0, 10) : getISTDateString();
+    var params = normalizeFilterQueryParams(req.query);
+    var dateStr = params.fromDate || params.toDate || getISTDateString();
     var tally = await TallyEntry.findOne({ dateStr: dateStr }).lean();
-    res.json({ tally: tally || null });
+
+    var filter = buildMongoDateBoundsFilter(params);
+    var ledgerEntries = await LedgerEntry.find(filter).lean();
+    ledgerEntries = filterByDateTimeWindow(ledgerEntries, params);
+
+    var purchaseEntries = await PurchaseEntry.find(filter).lean();
+    purchaseEntries = filterByDateTimeWindow(purchaseEntries, params);
+
+    var ledgerSale = 0;
+    var cashSale = 0;
+    var upiSale = 0;
+    ledgerEntries.forEach(function(e) {
+      var amt = Number(e.totalAmount || 0);
+      var method = normalizePaymentMethod(e.paymentMethod);
+      ledgerSale += amt;
+      if (method === 'ONLINE') upiSale += amt;
+      else cashSale += amt;
+    });
+
+    var cashExpenses = 0;
+    var onlineExpenses = 0;
+    purchaseEntries.forEach(function(p) {
+      var amt = Number(p.amount || 0);
+      var method = normalizePaymentMethod(p.paymentMethod);
+      if (method === 'ONLINE') onlineExpenses += amt;
+      else cashExpenses += amt;
+    });
+
+    res.json({
+      tally: tally || null,
+      summary: {
+        ledgerSale: ledgerSale,
+        cashSale: cashSale,
+        upiSale: upiSale,
+        cashExpenses: cashExpenses,
+        onlineExpenses: onlineExpenses,
+        cashInHand: cashSale - cashExpenses
+      }
+    });
   } catch (err) {
     console.error('Tally fetch error:', err);
     res.status(500).json({ error: 'Failed to fetch tally' });
@@ -1057,6 +1143,8 @@ app.post('/api/ruq-kar/:id/settle', async function(req, res) {
     }
 
     var paymentMethod = normalizePaymentMethod(req.body && req.body.paymentMethod);
+    var now = new Date();
+    var parts = getISTDateTimeParts(now);
 
     var ledgerItems = norm.items.map(function(i) {
       return {
@@ -1073,14 +1161,16 @@ app.post('/api/ruq-kar/:id/settle', async function(req, res) {
       paymentMethod: paymentMethod,
       totalAmount: norm.totalAmount,
       totalQty: norm.totalQty,
-      dateStr: getISTDateString()
+      dateStr: parts.dateStr || getISTDateString(now),
+      timeStr: parts.timeStr || getISTTimeString(now),
+      createdAt: now
     });
     await ledgerEntry.save();
     await deductSoldItemsFromInventory(norm.items);
 
     account.status = 'SETTLED';
-    account.settledAt = new Date();
-    account.updatedAt = new Date();
+    account.settledAt = now;
+    account.updatedAt = now;
     await account.save();
 
     res.json({ success: true, ledgerEntry: ledgerEntry, account: account });
@@ -1144,7 +1234,7 @@ app.get('/api/ledger/export', async function(req, res) {
     entries = filterByDateTimeWindow(entries, params);
 
     var purchases = await PurchaseEntry.find(filter).sort({ createdAt: -1 }).limit(3000).lean();
-    purchases = filterPurchasesByDateRange(purchases, params);
+    purchases = filterByDateTimeWindow(purchases, params);
 
     var anchorDate = params.toDate || params.fromDate || getISTDateString();
     var minDate = shiftDateStr(anchorDate, -59);
@@ -1210,8 +1300,10 @@ app.get('/api/ledger/export', async function(req, res) {
     var classifiedPurchases = purchases.map(function(p) {
       var cls = classifyExpenseType(p.rawName, p.note);
       var expType = p.expenseType || cls.type;
+      var payMode = normalizePaymentMethod(p.paymentMethod);
       return Object.assign({}, p, {
         expenseType: expType,
+        paymentMethod: payMode,
         classificationNote: cls.reason
       });
     });
@@ -1224,8 +1316,17 @@ app.get('/api/ledger/export', async function(req, res) {
       .filter(function(p) { return p.expenseType === 'Operational'; })
       .reduce(function(acc, p) { return acc + Number(p.amount || 0); }, 0);
 
+    var cashExpenseTotal = classifiedPurchases
+      .filter(function(p) { return p.paymentMethod === 'CASH'; })
+      .reduce(function(acc, p) { return acc + Number(p.amount || 0); }, 0);
+
+    var onlineExpenseTotal = classifiedPurchases
+      .filter(function(p) { return p.paymentMethod === 'ONLINE'; })
+      .reduce(function(acc, p) { return acc + Number(p.amount || 0); }, 0);
+
     var totalPurchaseCost = personalExpenseTotal + operationalExpenseTotal;
     var periodProfit = totalRevenue - totalPurchaseCost;
+    var cashInHand = cashRevenue - cashExpenseTotal;
 
     var abv = totalBills > 0 ? Number((totalRevenue / totalBills).toFixed(2)) : 0;
     var upt = totalBills > 0 ? Number((totalQty / totalBills).toFixed(2)) : 0;
@@ -1241,7 +1342,7 @@ app.get('/api/ledger/export', async function(req, res) {
     summarySheet.columns = [
       { width: 34 },
       { width: 20 },
-      { width: 38 },
+      { width: 42 },
       { width: 22 }
     ];
 
@@ -1274,16 +1375,19 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     var kpiRows = [
+      ['Total Sales (₹)', totalRevenue, 'Net sales after markdown', 'INR'],
+      ['Total Qty Sold (Units)', totalQty, 'Sum of all quantities', 'Volume'],
       ['Total Bills (Entries)', totalBills, 'Completed transactions', 'Active'],
-      ['Total Items Sold (Units)', totalQty, 'Sum of all quantities', 'Volume'],
+      ['Operational Expenses (₹)', operationalExpenseTotal, 'Business/raw/ops expenses', 'Operational'],
+      ['Personal Expenses (₹)', personalExpenseTotal, 'Personal/home expenses', 'Personal'],
+      ['Total Expenses (₹)', totalPurchaseCost, 'Operational + Personal expenses', 'Outgo'],
+      ['Profit (Sale - Expenses) (₹)', periodProfit, 'Filtered Sales - Filtered Expenses', periodProfit >= 0 ? 'Profit' : 'Loss'],
+      ['Cash Sale (₹)', cashRevenue, 'Bills settled via Cash', 'CASH'],
+      ['UPI / Online Sale (₹)', onlineRevenue, 'Bills settled via Online/UPI', 'ONLINE'],
+      ['Cash Expenses (₹)', cashExpenseTotal, 'Expenses paid in Cash', 'CASH OUT'],
+      ['Online Expenses (₹)', onlineExpenseTotal, 'Expenses paid Online/UPI', 'ONLINE OUT'],
+      ['Cash in Hand (Cash Sale - Cash Exp) (₹)', cashInHand, 'Net physical cash balance for period', cashInHand >= 0 ? 'Positive' : 'Deficit'],
       ['Total Markdown (₹)', totalMarkdown, 'Manual item discounts', 'Discount'],
-      ['Cash Sales Revenue (₹)', cashRevenue, 'Bills settled via Cash', 'CASH'],
-      ['Online Sales Revenue (₹)', onlineRevenue, 'Bills settled via Online/UPI', 'ONLINE'],
-      ['Total Revenue (₹)', totalRevenue, 'Net sales after markdown', 'INR'],
-      ['Operational Expenses (₹)', operationalExpenseTotal, 'Auto-detected business/raw/ops expenses', 'Operational'],
-      ['Personal Expenses (₹)', personalExpenseTotal, 'Auto-detected personal/home expenses', 'Personal'],
-      ['Total Expenses (₹)', totalPurchaseCost, 'Operational + Personal expenses', 'Cost'],
-      ['Filtered Net Profit (₹)', periodProfit, 'Filtered Sales - Filtered Expenses', periodProfit >= 0 ? 'Profit' : 'Loss'],
       ['Daily Profit (₹)', analytics.profit.daily.netProfit, anchorDate + ': Sales ₹' + analytics.profit.daily.sales + ' - Exp ₹' + analytics.profit.daily.purchases, analytics.profit.daily.netProfit >= 0 ? 'Profit' : 'Loss'],
       ['Weekly Profit - Mon-Sun (₹)', analytics.profit.weekly.netProfit, 'Mon-Sun (' + analytics.profit.weekly.start + ' to ' + analytics.profit.weekly.end + '): Sales ₹' + analytics.profit.weekly.sales + ' - Exp ₹' + analytics.profit.weekly.purchases, analytics.profit.weekly.netProfit >= 0 ? 'Profit' : 'Loss'],
       ['Monthly Profit - 30d (₹)', analytics.profit.monthly.netProfit, '30d Sales ₹' + analytics.profit.monthly.sales + ' - 30d Exp ₹' + analytics.profit.monthly.purchases, analytics.profit.monthly.netProfit >= 0 ? 'Profit' : 'Loss'],
@@ -1306,9 +1410,9 @@ app.get('/api/ledger/export', async function(req, res) {
           cell.alignment = { vertical: 'middle', horizontal: 'left' };
         } else if (colNumber === 2) {
           var fontColor = 'FF0F172A';
-          if (idx >= 9 && idx <= 12) {
+          if (idx === 6 || idx === 11 || (idx >= 13 && idx <= 15)) {
             fontColor = Number(r[1]) >= 0 ? 'FF059669' : 'FFDC2626';
-          } else if (idx >= 15) {
+          } else if (idx >= 18) {
             if (r[3] === 'Up') fontColor = 'FF059669';
             else if (r[3] === 'Down') fontColor = 'FFDC2626';
           }
@@ -1483,27 +1587,28 @@ app.get('/api/ledger/export', async function(req, res) {
       };
     });
 
-    var expSheet = workbook.addWorksheet('Personal vs Operational Exp', {
+    var expSheet = workbook.addWorksheet('Expenses Analysis', {
       views: [{ state: 'frozen', ySplit: 1 }]
     });
 
     expSheet.columns = [
       { width: 26 },
       { width: 16 },
+      { width: 16 },
       { width: 20 },
       { width: 18 },
       { width: 42 }
     ];
 
-    var expTitleRow = expSheet.addRow(['PERSONAL VS OPERATIONAL EXPENSE ANALYSIS']);
-    expSheet.mergeCells('A1:E1');
+    var expTitleRow = expSheet.addRow(['EXPENSES ANALYSIS (OPERATIONAL VS PERSONAL | CASH VS ONLINE)']);
+    expSheet.mergeCells('A1:F1');
     expTitleRow.height = 30;
     expTitleRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
     expTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
     expTitleRow.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
 
     var expSubRow = expSheet.addRow([filterLabel]);
-    expSheet.mergeCells('A2:E2');
+    expSheet.mergeCells('A2:F2');
     expSubRow.height = 20;
     expSubRow.getCell(1).font = { italic: true, size: 10, color: { argb: 'FFE2E8F0' } };
     expSubRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF334155' } };
@@ -1511,7 +1616,7 @@ app.get('/api/ledger/export', async function(req, res) {
 
     expSheet.addRow([]).height = 10;
 
-    var expSumHeader = expSheet.addRow(['Expense Type', 'Entries', 'Total Amount (₹)', '% of Expenses', 'Auto-Detection Rule']);
+    var expSumHeader = expSheet.addRow(['Category / Mode', 'Entries', 'Cash (₹)', 'Online (₹)', 'Total Amount (₹)', 'Notes']);
     expSumHeader.height = 24;
     expSumHeader.eachCell(function(cell) {
       cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
@@ -1523,13 +1628,15 @@ app.get('/api/ledger/export', async function(req, res) {
     var opEntries = classifiedPurchases.filter(function(p) { return p.expenseType === 'Operational'; });
     var perEntries = classifiedPurchases.filter(function(p) { return p.expenseType === 'Personal'; });
 
-    var opShare = totalPurchaseCost > 0 ? ((operationalExpenseTotal / totalPurchaseCost) * 100).toFixed(1) + '%' : '0.0%';
-    var perShare = totalPurchaseCost > 0 ? ((personalExpenseTotal / totalPurchaseCost) * 100).toFixed(1) + '%' : '0.0%';
+    var opCash = opEntries.filter(function(p) { return p.paymentMethod === 'CASH'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
+    var opOnline = opEntries.filter(function(p) { return p.paymentMethod === 'ONLINE'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
+    var perCash = perEntries.filter(function(p) { return p.paymentMethod === 'CASH'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
+    var perOnline = perEntries.filter(function(p) { return p.paymentMethod === 'ONLINE'; }).reduce(function(a, b) { return a + Number(b.amount || 0); }, 0);
 
     [
-      ['Operational Expense', opEntries.length, operationalExpenseTotal, opShare, 'Cafe, raw items, milk, chai, momo, rent, utilities, staff'],
-      ['Personal Expense', perEntries.length, personalExpenseTotal, perShare, 'Home, ghar, personal, rent/kiraya, family, medical, self'],
-      ['TOTAL EXPENSES', classifiedPurchases.length, totalPurchaseCost, totalPurchaseCost > 0 ? '100.0%' : '0.0%', 'Combined operational & personal outgo']
+      ['Operational Expenses', opEntries.length, opCash, opOnline, operationalExpenseTotal, 'Cafe, raw material, rent, utilities, staff'],
+      ['Personal Expenses', perEntries.length, perCash, perOnline, personalExpenseTotal, 'Home, family, personal, medical, self'],
+      ['TOTAL EXPENSES', classifiedPurchases.length, cashExpenseTotal, onlineExpenseTotal, totalPurchaseCost, 'Sum of Operational & Personal expenses']
     ].forEach(function(r, idx) {
       var row = expSheet.addRow(r);
       row.height = 22;
@@ -1544,14 +1651,14 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
         cell.alignment = {
           vertical: 'middle',
-          horizontal: (colNumber === 1 || colNumber === 5) ? 'left' : 'center'
+          horizontal: (colNumber === 1 || colNumber === 6) ? 'left' : 'center'
         };
       });
     });
 
     expSheet.addRow([]).height = 12;
 
-    var expDetailHeader = expSheet.addRow(['Expense / Item Name', 'Date (IST)', 'Detected Type', 'Amount (₹)', 'Note / Detection Reason']);
+    var expDetailHeader = expSheet.addRow(['Date & Time (IST)', 'Expense Name', 'Category', 'Payment Mode', 'Amount (₹)', 'Note']);
     expDetailHeader.height = 24;
     expDetailHeader.eachCell(function(cell) {
       cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
@@ -1561,12 +1668,14 @@ app.get('/api/ledger/export', async function(req, res) {
     });
 
     classifiedPurchases.forEach(function(p, idx) {
+      var dtLabel = formatISTDateTimeDisplay(p.createdAt, p.dateStr, p.timeStr);
       var row = expSheet.addRow([
+        dtLabel,
         p.rawName,
-        p.dateStr,
         p.expenseType,
+        p.paymentMethod,
         Number(p.amount || 0),
-        (p.note ? p.note + ' | ' : '') + p.classificationNote
+        p.note || '-'
       ]);
       row.height = 22;
       var rowBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF8FAFC';
@@ -1574,17 +1683,17 @@ app.get('/api/ledger/export', async function(req, res) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
         cell.font = {
           size: 11,
-          bold: colNumber === 3 || colNumber === 4,
+          bold: colNumber === 3 || colNumber === 4 || colNumber === 5,
           color: {
             argb: colNumber === 3
               ? (p.expenseType === 'Personal' ? 'FFB45309' : 'FF047857')
-              : 'FF0F172A'
+              : (colNumber === 4 ? (p.paymentMethod === 'ONLINE' ? 'FF0284C7' : 'FF059669') : 'FF0F172A')
           }
         };
         cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
         cell.alignment = {
           vertical: 'middle',
-          horizontal: (colNumber === 1 || colNumber === 5) ? 'left' : 'center'
+          horizontal: (colNumber === 2 || colNumber === 6) ? 'left' : 'center'
         };
       });
     });
@@ -1681,49 +1790,6 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     }
 
-    var purSheet = workbook.addWorksheet('Purchase Book', {
-      views: [{ state: 'frozen', ySplit: 1 }]
-    });
-
-    purSheet.columns = [
-      { header: 'Date (IST)', key: 'date', width: 15 },
-      { header: 'Raw Material / Expense', key: 'rawName', width: 28 },
-      { header: 'Expense Type', key: 'expenseType', width: 18 },
-      { header: 'Note', key: 'note', width: 32 },
-      { header: 'Amount (₹)', key: 'amount', width: 18 }
-    ];
-
-    var pHeader = purSheet.getRow(1);
-    pHeader.height = 24;
-    pHeader.eachCell(function(cell) {
-      cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF991B1B' } };
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-    });
-
-    classifiedPurchases.forEach(function(p, idx) {
-      var pRow = purSheet.addRow({
-        date: p.dateStr,
-        rawName: p.rawName,
-        expenseType: p.expenseType,
-        note: p.note || '-',
-        amount: Number(p.amount || 0)
-      });
-      pRow.height = 22;
-      var pBg = idx % 2 === 0 ? 'FFFFFFFF' : 'FFFEF2F2';
-      pRow.eachCell(function(cell, colNumber) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: pBg } };
-        cell.font = { size: 11, color: { argb: 'FF0F172A' } };
-        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } };
-        if (colNumber === 1 || colNumber === 3 || colNumber === 5) {
-          cell.alignment = { vertical: 'middle', horizontal: 'center' };
-        } else {
-          cell.alignment = { vertical: 'middle', horizontal: 'left' };
-        }
-      });
-    });
-
     var rangeTag = (params.fromDate && params.toDate)
       ? (params.fromDate === params.toDate ? params.fromDate : (params.fromDate + '_to_' + params.toDate))
       : (params.fromDate || params.toDate || 'All');
@@ -1752,6 +1818,10 @@ const CLIENT_APP_JS = [
   "var ruqKarAccounts = [];",
   "var selectedRuqKarId = null;",
   "var inventoryItems = [];",
+  "var cachedLedgerSalesSum = 0;",
+  "var cachedExpenseTotalSum = 0;",
+  "var cachedOperationalExpSum = 0;",
+  "var cachedPersonalExpSum = 0;",
   "",
   "function byId(id) {",
   "  return document.getElementById(id);",
@@ -1774,6 +1844,12 @@ const CLIENT_APP_JS = [
   "  return ist.toISOString().slice(0, 10);",
   "}",
   "",
+  "function getCurrentTimeIST() {",
+  "  var now = new Date();",
+  "  var ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));",
+  "  return ist.toISOString().slice(11, 16);",
+  "}",
+  "",
   "function getISTDateAndTimeClient(dateStr) {",
   "  var d = new Date(dateStr);",
   "  if (isNaN(d.getTime())) {",
@@ -1791,6 +1867,31 @@ const CLIENT_APP_JS = [
   "  return getISTDateAndTimeClient(dateStr).timeStr;",
   "}",
   "",
+  "function buildCreatedAtISOClient(dateStr, timeStr) {",
+  "  var cleanD = String(dateStr || '').slice(0, 10) || getTodayIST();",
+  "  var cleanT = String(timeStr || '').slice(0, 5) || getCurrentTimeIST();",
+  "  var dt = new Date(cleanD + 'T' + cleanT + ':00+05:30');",
+  "  return isNaN(dt.getTime()) ? new Date().toISOString() : dt.toISOString();",
+  "}",
+  "",
+  "function formatDateTimeBadge(entry) {",
+  "  if (entry && entry.createdAt) {",
+  "    var d = new Date(entry.createdAt);",
+  "    if (!isNaN(d.getTime())) {",
+  "      return d.toLocaleString('en-IN', {",
+  "        timeZone: 'Asia/Kolkata',",
+  "        day: '2-digit',",
+  "        month: 'short',",
+  "        year: 'numeric',",
+  "        hour: '2-digit',",
+  "        minute: '2-digit',",
+  "        hour12: true",
+  "      });",
+  "    }",
+  "  }",
+  "  return (entry.dateStr || '') + (entry.timeStr ? (' ' + entry.timeStr) : '');",
+  "}",
+  "",
   "function getLedgerFilterState() {",
   "  var fromDate = byId('filter-from-date') ? byId('filter-from-date').value : '';",
   "  var fromTime = byId('filter-from-time') ? byId('filter-from-time').value : '';",
@@ -1804,11 +1905,47 @@ const CLIENT_APP_JS = [
   "  };",
   "}",
   "",
-  "function matchesLedgerDateTimeWindow(entry, state) {",
-  "  var s = state || getLedgerFilterState();",
+  "function getExpenseFilterState() {",
+  "  var fromDate = byId('exp-filter-from-date') ? byId('exp-filter-from-date').value : '';",
+  "  var fromTime = byId('exp-filter-from-time') ? byId('exp-filter-from-time').value : '';",
+  "  var toDate = byId('exp-filter-to-date') ? byId('exp-filter-to-date').value : '';",
+  "  var toTime = byId('exp-filter-to-time') ? byId('exp-filter-to-time').value : '';",
+  "  return {",
+  "    fromDate: fromDate,",
+  "    fromTime: fromTime,",
+  "    toDate: toDate,",
+  "    toTime: toTime",
+  "  };",
+  "}",
+  "",
+  "function getTallyFilterState() {",
+  "  var fromDate = byId('tally-from-date') ? byId('tally-from-date').value : '';",
+  "  var fromTime = byId('tally-from-time') ? byId('tally-from-time').value : '';",
+  "  var toDate = byId('tally-to-date') ? byId('tally-to-date').value : '';",
+  "  var toTime = byId('tally-to-time') ? byId('tally-to-time').value : '';",
+  "  return {",
+  "    fromDate: fromDate,",
+  "    fromTime: fromTime,",
+  "    toDate: toDate,",
+  "    toTime: toTime",
+  "  };",
+  "}",
+  "",
+  "function buildQueryFromState(state) {",
+  "  var params = [];",
+  "  var s = state || {};",
+  "  if (s.fromDate) params.push('fromDate=' + encodeURIComponent(s.fromDate));",
+  "  if (s.fromTime) params.push('fromTime=' + encodeURIComponent(s.fromTime));",
+  "  if (s.toDate) params.push('toDate=' + encodeURIComponent(s.toDate));",
+  "  if (s.toTime) params.push('toTime=' + encodeURIComponent(s.toTime));",
+  "  return params.length > 0 ? '?' + params.join('&') : '';",
+  "}",
+  "",
+  "function matchesDateTimeWindowClient(entry, state) {",
+  "  var s = state || {};",
   "  var parts = getISTDateAndTimeClient(entry.createdAt);",
   "  var entryDate = parts.dateStr || String(entry.dateStr || '').slice(0, 10);",
-  "  var entryTime = parts.timeStr || '00:00';",
+  "  var entryTime = String(entry.timeStr || '').slice(0, 5) || parts.timeStr || '00:00';",
   "  var entryKey = entryDate + 'T' + entryTime;",
   "",
   "  var startKey = s.fromDate ? (s.fromDate + 'T' + (s.fromTime || '00:00')) : '';",
@@ -1825,14 +1962,6 @@ const CLIENT_APP_JS = [
   "      if (s.toTime && entryTime > s.toTime) return false;",
   "    }",
   "  }",
-  "  return true;",
-  "}",
-  "",
-  "function matchesPurchaseDateRange(pur, state) {",
-  "  var s = state || getLedgerFilterState();",
-  "  var d = String(pur.dateStr || '').slice(0, 10);",
-  "  if (s.fromDate && d < s.fromDate) return false;",
-  "  if (s.toDate && d > s.toDate) return false;",
   "  return true;",
   "}",
   "",
@@ -1989,14 +2118,17 @@ const CLIENT_APP_JS = [
   "    };",
   "  });",
   "",
+  "  var now = new Date();",
+  "  var parts = getISTDateAndTimeClient(now.toISOString());",
   "  var newEntry = {",
   "    _id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),",
   "    items: formattedItems,",
   "    paymentMethod: paymentMethod === 'ONLINE' ? 'ONLINE' : 'CASH',",
   "    totalAmount: totalAmount,",
   "    totalQty: totalQty,",
-  "    dateStr: getTodayIST(),",
-  "    createdAt: new Date().toISOString()",
+  "    dateStr: parts.dateStr || getTodayIST(),",
+  "    timeStr: parts.timeStr || getCurrentTimeIST(),",
+  "    createdAt: now.toISOString()",
   "  };",
   "",
   "  entries.unshift(newEntry);",
@@ -2022,16 +2154,20 @@ const CLIENT_APP_JS = [
   "  }",
   "}",
   "",
-  "function saveLocalPurchase(rawName, amount, note, dateStr, expenseType) {",
+  "function saveLocalPurchase(rawName, amount, note, dateStr, timeStr, expenseType, paymentMethod) {",
   "  var list = getLocalPurchases();",
+  "  var cleanD = dateStr || getTodayIST();",
+  "  var cleanT = timeStr || getCurrentTimeIST();",
   "  var entry = {",
   "    _id: 'local_pur_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),",
   "    rawName: rawName,",
   "    amount: Number(amount),",
   "    note: note || '',",
   "    expenseType: expenseType || classifyExpenseClient(rawName, note),",
-  "    dateStr: dateStr || getTodayIST(),",
-  "    createdAt: new Date().toISOString()",
+  "    paymentMethod: paymentMethod === 'ONLINE' ? 'ONLINE' : 'CASH',",
+  "    dateStr: cleanD,",
+  "    timeStr: cleanT,",
+  "    createdAt: buildCreatedAtISOClient(cleanD, cleanT)",
   "  };",
   "  list.unshift(entry);",
   "  try {",
@@ -2126,7 +2262,7 @@ const CLIENT_APP_JS = [
   "    if (existing) {",
   "      existing.stockQty = Number(existing.stockQty || 0) + addQty;",
   "      existing.price = menuItem.price;",
-  "      if (note) existing.note = 'Purchase: ' + note;",
+  "      if (note) existing.note = 'Expense: ' + note;",
   "      existing.dateStr = dateStr || getTodayIST();",
   "      existing.updatedAt = new Date().toISOString();",
   "    } else {",
@@ -2136,7 +2272,7 @@ const CLIENT_APP_JS = [
   "        productName: menuItem.name,",
   "        price: menuItem.price,",
   "        stockQty: addQty,",
-  "        note: note ? ('Purchase: ' + note) : 'Auto-added from Purchase Book',",
+  "        note: note ? ('Expense: ' + note) : 'Auto-added from Expenses',",
   "        dateStr: dateStr || getTodayIST(),",
   "        updatedAt: new Date().toISOString()",
   "      });",
@@ -2278,6 +2414,10 @@ const CLIENT_APP_JS = [
   "    });",
   "}",
   "",
+  "function menuItemPrice(m) {",
+  "  return m && m.price ? Number(m.price) : 0;",
+  "}",
+  "",
   "function addInventoryStock(e) {",
   "  e.preventDefault();",
   "  var selectEl = byId('inv-product-select');",
@@ -2361,10 +2501,6 @@ const CLIENT_APP_JS = [
   "  .finally(function() {",
   "    if (btn) btn.disabled = false;",
   "  });",
-  "}",
-  "",
-  "function menuItemPrice(m) {",
-  "  return m && m.price ? Number(m.price) : 0;",
   "}",
   "",
   "function adjustInventoryStock(productKey, delta) {",
@@ -2539,7 +2675,9 @@ const CLIENT_APP_JS = [
   "function openPaymentModal(config) {",
   "  pendingPaymentConfirm = config;",
   "  setText('pay-modal-title', config.title || 'Choose Payment Method');",
-  "  setText('pay-modal-meta', config.meta || 'Select Online or Cash before saving to Ledger');",
+  "  setText('pay-modal-meta', config.meta || 'Select Online or Cash');",
+  "  if (byId('pay-online-btn')) byId('pay-online-btn').textContent = config.onlineLabel || 'Online / UPI';",
+  "  if (byId('pay-cash-btn')) byId('pay-cash-btn').textContent = config.cashLabel || 'Cash';",
   "  var backdrop = byId('pay-modal-backdrop');",
   "  if (backdrop) backdrop.classList.add('open');",
   "}",
@@ -2634,13 +2772,13 @@ const CLIENT_APP_JS = [
   "  .then(function() {",
   "    deductInventoryLocally(items);",
   "    clearCart();",
-  "    showToast('Saved (' + paymentMethod + ') to Ledger!');",
+  "    showToast('Saved (' + (paymentMethod === 'ONLINE' ? 'UPI / Online' : 'Cash') + ') at ' + getCurrentTimeIST() + '!');",
   "  })",
   "  .catch(function() {",
   "    saveLocalEntry(items, paymentMethod);",
   "    deductInventoryLocally(items);",
   "    clearCart();",
-  "    showToast('Saved (' + paymentMethod + ') locally');",
+  "    showToast('Saved (' + (paymentMethod === 'ONLINE' ? 'UPI / Online' : 'Cash') + ') locally!');",
   "  })",
   "  .finally(function() {",
   "    if (saveBtn) {",
@@ -2671,7 +2809,9 @@ const CLIENT_APP_JS = [
   "",
   "  openPaymentModal({",
   "    title: 'POS Bill — ₹' + totalAmt + ' (' + totalUnits + ' items)',",
-  "    meta: 'Choose payment mode before saving to Ledger:',",
+  "    meta: 'Choose Online (UPI) or Cash — auto-syncs to Ledger & Tally:',",
+  "    onlineLabel: 'Online / UPI',",
+  "    cashLabel: 'Cash',",
   "    onSelect: function(method) {",
   "      executePosSave(items, method);",
   "    }",
@@ -2975,7 +3115,7 @@ const CLIENT_APP_JS = [
   "    })",
   "    .then(function() {",
   "      finishSettle();",
-  "      showToast('Settled ' + acc.customerName + ' (' + paymentMethod + ')!');",
+  "      showToast('Settled ' + acc.customerName + ' (' + (paymentMethod === 'ONLINE' ? 'UPI / Online' : 'Cash') + ')!');",
   "    })",
   "    .catch(function() {",
   "      fetch('/api/ledger', {",
@@ -2986,7 +3126,7 @@ const CLIENT_APP_JS = [
   "        saveLocalEntry(payloadItems, paymentMethod);",
   "      });",
   "      finishSettle();",
-  "      showToast('Settled (' + paymentMethod + ') to Ledger!');",
+  "      showToast('Settled (' + (paymentMethod === 'ONLINE' ? 'UPI / Online' : 'Cash') + ') to Ledger!');",
   "    });",
   "  } else {",
   "    fetch('/api/ledger', {",
@@ -3000,12 +3140,12 @@ const CLIENT_APP_JS = [
   "    })",
   "    .then(function() {",
   "      finishSettle();",
-  "      showToast('Settled ' + acc.customerName + ' (' + paymentMethod + ')!');",
+  "      showToast('Settled ' + acc.customerName + ' (' + (paymentMethod === 'ONLINE' ? 'UPI / Online' : 'Cash') + ')!');",
   "    })",
   "    .catch(function() {",
   "      saveLocalEntry(payloadItems, paymentMethod);",
   "      finishSettle();",
-  "      showToast('Settled (' + paymentMethod + ') locally!');",
+  "      showToast('Settled (' + (paymentMethod === 'ONLINE' ? 'UPI / Online' : 'Cash') + ') locally!');",
   "    });",
   "  }",
   "}",
@@ -3032,7 +3172,9 @@ const CLIENT_APP_JS = [
   "",
   "  openPaymentModal({",
   "    title: 'Settle ' + acc.customerName + ' — ₹' + acc.totalAmount,",
-  "    meta: 'Choose Online or Cash before settling to Ledger:',",
+  "    meta: 'Choose Online (UPI) or Cash before settling to Ledger:',",
+  "    onlineLabel: 'Online / UPI',",
+  "    cashLabel: 'Cash',",
   "    onSelect: function(method) {",
   "      executeRuqKarSettle(acc, payloadItems, method);",
   "    }",
@@ -3061,6 +3203,7 @@ const CLIENT_APP_JS = [
   "    'pos': { btn: 'tab-pos', view: 'pos-view' },",
   "    'inventory': { btn: 'tab-inventory', view: 'inventory-view' },",
   "    'ruq-kar': { btn: 'tab-ruq-kar', view: 'ruq-kar-view' },",
+  "    'expenses': { btn: 'tab-expenses', view: 'expenses-view' },",
   "    'ledger': { btn: 'tab-ledger', view: 'ledger-view' },",
   "    'tally': { btn: 'tab-tally', view: 'tally-view' }",
   "  };",
@@ -3084,6 +3227,9 @@ const CLIENT_APP_JS = [
   "    loadInventory();",
   "  } else if (tab === 'ruq-kar') {",
   "    loadRuqKarAccounts();",
+  "  } else if (tab === 'expenses') {",
+  "    if (byId('pur-time') && !byId('pur-time').value) byId('pur-time').value = getCurrentTimeIST();",
+  "    loadExpensesSection();",
   "  } else if (tab === 'tally') {",
   "    loadTallySection();",
   "  } else if (tab === 'ledger') {",
@@ -3091,32 +3237,30 @@ const CLIENT_APP_JS = [
   "  }",
   "}",
   "",
-  "function getTallyDate() {",
-  "  var el = byId('tally-date');",
-  "  return (el && el.value) ? el.value : getTodayIST();",
-  "}",
-  "",
   "function recalculateTallyUI() {",
   "  var openingCash = parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0;",
   "  var cashCounted = parseFloat(byId('tally-cash-counted') && byId('tally-cash-counted').value) || 0;",
   "  var upiReceived = parseFloat(byId('tally-upi-received') && byId('tally-upi-received').value) || 0;",
-  "  var expEl = byId('tally-expected-sales');",
-  "  var expectedSales = parseFloat(expEl && expEl.getAttribute('data-val')) || 0;",
   "",
-  "  var netCashCollection = cashCounted - openingCash;",
-  "  var totalCollected = netCashCollection + upiReceived;",
-  "  var diff = totalCollected - expectedSales;",
+  "  var cashInHandEl = byId('tally-cash-in-hand');",
+  "  var upiSaleEl = byId('tally-upi-sale');",
+  "  var expectedCashInHand = parseFloat(cashInHandEl && cashInHandEl.getAttribute('data-val')) || 0;",
+  "  var expectedUpiSale = parseFloat(upiSaleEl && upiSaleEl.getAttribute('data-val')) || 0;",
   "",
-  "  setText('tally-net-cash', '₹' + netCashCollection.toFixed(2));",
-  "  setText('tally-total-collected', '₹' + totalCollected.toFixed(2));",
+  "  var physicalDrawerNet = cashCounted - openingCash;",
+  "  var cashVariance = physicalDrawerNet - expectedCashInHand;",
+  "  var upiVariance = upiReceived - expectedUpiSale;",
+  "  var totalVariance = cashVariance + upiVariance;",
+  "",
+  "  setText('tally-drawer-net', '₹' + physicalDrawerNet.toFixed(2));",
   "",
   "  var diffEl = byId('tally-difference');",
   "  if (diffEl) {",
-  "    var sign = diff > 0 ? '+' : '';",
-  "    diffEl.textContent = sign + '₹' + diff.toFixed(2);",
-  "    if (Math.abs(diff) < 0.01) {",
+  "    var sign = totalVariance > 0 ? '+' : '';",
+  "    diffEl.textContent = sign + '₹' + totalVariance.toFixed(2);",
+  "    if (Math.abs(totalVariance) < 0.01) {",
   "      diffEl.style.color = '#10b981';",
-  "    } else if (diff > 0) {",
+  "    } else if (totalVariance > 0) {",
   "      diffEl.style.color = '#38bdf8';",
   "    } else {",
   "      diffEl.style.color = '#ef4444';",
@@ -3124,58 +3268,146 @@ const CLIENT_APP_JS = [
   "  }",
   "}",
   "",
+  "function applyTallyCards(ledgerSale, cashSale, upiSale, cashExpenses) {",
+  "  var cashInHand = cashSale - cashExpenses;",
+  "",
+  "  var ledgerEl = byId('tally-ledger-sale');",
+  "  if (ledgerEl) {",
+  "    ledgerEl.setAttribute('data-val', String(ledgerSale));",
+  "    ledgerEl.textContent = '₹' + ledgerSale.toFixed(2);",
+  "  }",
+  "",
+  "  var cashSaleEl = byId('tally-cash-sale');",
+  "  if (cashSaleEl) {",
+  "    cashSaleEl.setAttribute('data-val', String(cashSale));",
+  "    cashSaleEl.textContent = '₹' + cashSale.toFixed(2);",
+  "  }",
+  "",
+  "  var upiSaleEl = byId('tally-upi-sale');",
+  "  if (upiSaleEl) {",
+  "    upiSaleEl.setAttribute('data-val', String(upiSale));",
+  "    upiSaleEl.textContent = '₹' + upiSale.toFixed(2);",
+  "  }",
+  "",
+  "  var cashInHandEl = byId('tally-cash-in-hand');",
+  "  if (cashInHandEl) {",
+  "    cashInHandEl.setAttribute('data-val', String(cashInHand));",
+  "    cashInHandEl.textContent = '₹' + cashInHand.toFixed(2);",
+  "    cashInHandEl.style.color = cashInHand >= 0 ? '#10b981' : '#ef4444';",
+  "  }",
+  "",
+  "  setText('tally-cash-exp-note', 'Cash Sale ₹' + cashSale.toFixed(0) + ' - Cash Exp ₹' + cashExpenses.toFixed(0));",
+  "",
+  "  var upiInput = byId('tally-upi-received');",
+  "  if (upiInput && !upiInput.getAttribute('data-manual')) {",
+  "    upiInput.value = upiSale > 0 ? upiSale.toFixed(2) : '';",
+  "  }",
+  "",
+  "  recalculateTallyUI();",
+  "}",
+  "",
   "function loadTallySection() {",
-  "  var dateStr = getTallyDate();",
-  "  var localEntries = getLocalEntries().filter(function(e) { return e.dateStr === dateStr; });",
-  "  var localSalesSum = localEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);",
+  "  var state = getTallyFilterState();",
+  "  var query = buildQueryFromState(state);",
   "",
-  "  fetch('/api/ledger?date=' + encodeURIComponent(dateStr))",
-  "    .then(function(res) { return res.ok ? res.json() : { entries: [] }; })",
-  "    .then(function(data) {",
-  "      var serverEntries = data.entries || [];",
-  "      var serverSalesSum = serverEntries.reduce(function(acc, e) { return acc + Number(e.totalAmount || 0); }, 0);",
-  "      var totalSales = serverSalesSum + localSalesSum;",
-  "      var expEl = byId('tally-expected-sales');",
-  "      if (expEl) {",
-  "        expEl.setAttribute('data-val', String(totalSales));",
-  "        expEl.textContent = '₹' + totalSales.toFixed(2);",
-  "      }",
-  "      recalculateTallyUI();",
-  "    })",
-  "    .catch(function() {",
-  "      var expEl = byId('tally-expected-sales');",
-  "      if (expEl) {",
-  "        expEl.setAttribute('data-val', String(localSalesSum));",
-  "        expEl.textContent = '₹' + localSalesSum.toFixed(2);",
-  "      }",
-  "      recalculateTallyUI();",
-  "    });",
+  "  var localEntries = getLocalEntries().filter(function(e) {",
+  "    return matchesDateTimeWindowClient(e, state);",
+  "  });",
+  "  var localPurchases = getLocalPurchases().filter(function(p) {",
+  "    return matchesDateTimeWindowClient(p, state);",
+  "  });",
   "",
+  "  var localLedgerSale = 0, localCashSale = 0, localUpiSale = 0;",
+  "  localEntries.forEach(function(e) {",
+  "    var a = Number(e.totalAmount || 0);",
+  "    var m = (String(e.paymentMethod || 'CASH').toUpperCase() === 'ONLINE') ? 'ONLINE' : 'CASH';",
+  "    localLedgerSale += a;",
+  "    if (m === 'ONLINE') localUpiSale += a;",
+  "    else localCashSale += a;",
+  "  });",
+  "",
+  "  var localCashExp = localPurchases",
+  "    .filter(function(p) { return (String(p.paymentMethod || 'CASH').toUpperCase() !== 'ONLINE'); })",
+  "    .reduce(function(acc, p) { return acc + Number(p.amount || 0); }, 0);",
+  "",
+  "  var anchorDate = state.fromDate || state.toDate || getTodayIST();",
   "  var localMap = getLocalTallyMap();",
-  "  var fallbackTally = localMap[dateStr] || null;",
+  "  var fallbackTally = localMap[anchorDate] || null;",
   "",
-  "  fetch('/api/tally?date=' + encodeURIComponent(dateStr))",
-  "    .then(function(res) { return res.ok ? res.json() : { tally: null }; })",
+  "  fetch('/api/tally' + query)",
+  "    .then(function(res) { return res.ok ? res.json() : null; })",
   "    .then(function(data) {",
-  "      var t = data.tally || fallbackTally;",
-  "      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = t ? (t.openingCash || 0) : '';",
-  "      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = t ? (t.cashCounted || 0) : '';",
-  "      if (byId('tally-upi-received')) byId('tally-upi-received').value = t ? (t.upiReceived || 0) : '';",
+  "      var sum = (data && data.summary) || { ledgerSale: 0, cashSale: 0, upiSale: 0, cashExpenses: 0 };",
+  "      var totalLedgerSale = Number(sum.ledgerSale || 0) + localLedgerSale;",
+  "      var totalCashSale = Number(sum.cashSale || 0) + localCashSale;",
+  "      var totalUpiSale = Number(sum.upiSale || 0) + localUpiSale;",
+  "      var totalCashExp = Number(sum.cashExpenses || 0) + localCashExp;",
+  "",
+  "      var t = (data && data.tally) || fallbackTally;",
+  "      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = t ? (t.openingCash || '') : '';",
+  "      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = t ? (t.cashCounted || '') : '';",
+  "      var upiInput = byId('tally-upi-received');",
+  "      if (upiInput) {",
+  "        if (t && Number(t.upiReceived || 0) > 0) {",
+  "          upiInput.value = t.upiReceived;",
+  "          upiInput.setAttribute('data-manual', '1');",
+  "        } else {",
+  "          upiInput.removeAttribute('data-manual');",
+  "        }",
+  "      }",
   "      if (byId('tally-note')) byId('tally-note').value = t ? (t.note || '') : '';",
-  "      recalculateTallyUI();",
+  "",
+  "      applyTallyCards(totalLedgerSale, totalCashSale, totalUpiSale, totalCashExp);",
   "    })",
   "    .catch(function() {",
-  "      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = fallbackTally ? (fallbackTally.openingCash || 0) : '';",
-  "      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = fallbackTally ? (fallbackTally.cashCounted || 0) : '';",
-  "      if (byId('tally-upi-received')) byId('tally-upi-received').value = fallbackTally ? (fallbackTally.upiReceived || 0) : '';",
+  "      if (byId('tally-opening-cash')) byId('tally-opening-cash').value = fallbackTally ? (fallbackTally.openingCash || '') : '';",
+  "      if (byId('tally-cash-counted')) byId('tally-cash-counted').value = fallbackTally ? (fallbackTally.cashCounted || '') : '';",
+  "      var upiInput = byId('tally-upi-received');",
+  "      if (upiInput) {",
+  "        if (fallbackTally && Number(fallbackTally.upiReceived || 0) > 0) {",
+  "          upiInput.value = fallbackTally.upiReceived;",
+  "          upiInput.setAttribute('data-manual', '1');",
+  "        } else {",
+  "          upiInput.removeAttribute('data-manual');",
+  "        }",
+  "      }",
   "      if (byId('tally-note')) byId('tally-note').value = fallbackTally ? (fallbackTally.note || '') : '';",
-  "      recalculateTallyUI();",
+  "",
+  "      applyTallyCards(localLedgerSale, localCashSale, localUpiSale, localCashExp);",
   "    });",
+  "}",
+  "",
+  "function setTallyTodayPreset() {",
+  "  var today = getTodayIST();",
+  "  if (byId('tally-from-date')) byId('tally-from-date').value = today;",
+  "  if (byId('tally-from-time')) byId('tally-from-time').value = '';",
+  "  if (byId('tally-to-date')) byId('tally-to-date').value = today;",
+  "  if (byId('tally-to-time')) byId('tally-to-time').value = '';",
+  "  loadTallySection();",
+  "}",
+  "",
+  "function setTallyShiftPreset() {",
+  "  var today = getTodayIST();",
+  "  var tomorrow = shiftDateStrClient(today, 1);",
+  "  if (byId('tally-from-date')) byId('tally-from-date').value = today;",
+  "  if (byId('tally-from-time')) byId('tally-from-time').value = '06:00';",
+  "  if (byId('tally-to-date')) byId('tally-to-date').value = tomorrow;",
+  "  if (byId('tally-to-time')) byId('tally-to-time').value = '02:00';",
+  "  loadTallySection();",
+  "}",
+  "",
+  "function resetTallyFilters() {",
+  "  if (byId('tally-from-date')) byId('tally-from-date').value = '';",
+  "  if (byId('tally-from-time')) byId('tally-from-time').value = '';",
+  "  if (byId('tally-to-date')) byId('tally-to-date').value = '';",
+  "  if (byId('tally-to-time')) byId('tally-to-time').value = '';",
+  "  loadTallySection();",
   "}",
   "",
   "function saveTallySection(e) {",
   "  e.preventDefault();",
-  "  var dateStr = getTallyDate();",
+  "  var state = getTallyFilterState();",
+  "  var dateStr = state.fromDate || state.toDate || getTodayIST();",
   "  var payload = {",
   "    dateStr: dateStr,",
   "    openingCash: parseFloat(byId('tally-opening-cash') && byId('tally-opening-cash').value) || 0,",
@@ -3244,6 +3476,20 @@ const CLIENT_APP_JS = [
   "  loadLedger();",
   "}",
   "",
+  "function updateLedgerPrimaryCards() {",
+  "  var profit = cachedLedgerSalesSum - cachedExpenseTotalSum;",
+  "  setText('stat-revenue', String(cachedLedgerSalesSum));",
+  "  setText('stat-purchases', String(cachedExpenseTotalSum));",
+  "  setText('stat-exp-split-note', 'Op: ₹' + cachedOperationalExpSum + ' + Per: ₹' + cachedPersonalExpSum);",
+  "",
+  "  var profitEl = byId('stat-net-profit');",
+  "  if (profitEl) {",
+  "    var sign = profit > 0 ? '+' : '';",
+  "    profitEl.textContent = sign + '₹' + profit;",
+  "    profitEl.style.color = profit > 0 ? '#10b981' : (profit < 0 ? '#ef4444' : '#94a3b8');",
+  "  }",
+  "}",
+  "",
   "function renderLedgerRows(entries) {",
   "  var totalRevenue = 0;",
   "  var totalQty = 0;",
@@ -3257,16 +3503,9 @@ const CLIENT_APP_JS = [
   "        totalRevenue += Number(entry.totalAmount || 0);",
   "        totalQty += Number(entry.totalQty || 0);",
   "        var method = (String(entry.paymentMethod || 'CASH').toUpperCase() === 'ONLINE') ? 'ONLINE' : 'CASH';",
+  "        var methodLabel = method === 'ONLINE' ? 'UPI / ONLINE' : 'CASH';",
   "        var methodColor = method === 'ONLINE' ? '#38bdf8' : '#10b981';",
-  "",
-  "        var timeStr = new Date(entry.createdAt).toLocaleString('en-IN', {",
-  "          timeZone: 'Asia/Kolkata',",
-  "          day: '2-digit',",
-  "          month: 'short',",
-  "          hour: '2-digit',",
-  "          minute: '2-digit',",
-  "          hour12: true",
-  "        });",
+  "        var timeStr = formatDateTimeBadge(entry);",
   "",
   "        var pills = (entry.items || []).map(function(i) {",
   "          var md = Number(i.markdown || 0);",
@@ -3276,7 +3515,7 @@ const CLIENT_APP_JS = [
   "",
   "        return '<tr>' +",
   "          '<td style=\"white-space:nowrap;\">' + timeStr + '</td>' +",
-  "          '<td><span style=\"color:' + methodColor + ';font-weight:700;font-size:0.78rem;\">' + method + '</span></td>' +",
+  "          '<td><span style=\"color:' + methodColor + ';font-weight:700;font-size:0.78rem;\">' + methodLabel + '</span></td>' +",
   "          '<td><div class=\"item-pills\">' + pills + '</div></td>' +",
   "          '<td><strong>' + entry.totalQty + '</strong></td>' +",
   "          '<td style=\"color:#f59e0b;font-weight:700;\">₹' + entry.totalAmount + '</td>' +",
@@ -3290,11 +3529,12 @@ const CLIENT_APP_JS = [
   "  var abv = billCount > 0 ? (totalRevenue / billCount).toFixed(2) : '0.00';",
   "  var upt = billCount > 0 ? (totalQty / billCount).toFixed(2) : '0.00';",
   "",
+  "  cachedLedgerSalesSum = totalRevenue;",
   "  setText('stat-entries', String(billCount));",
   "  setText('stat-qty', String(totalQty));",
-  "  setText('stat-revenue', String(totalRevenue));",
   "  setText('stat-abv', String(abv));",
   "  setText('stat-upt', String(upt));",
+  "  updateLedgerPrimaryCards();",
   "}",
   "",
   "function applyGrowthStat(elId, obj) {",
@@ -3340,7 +3580,12 @@ const CLIENT_APP_JS = [
   "        if (toTime && hhmm > toTime) return false;",
   "        return true;",
   "      });",
-  "      var localPur = getLocalPurchases();",
+  "      var localPur = getLocalPurchases().filter(function(p) {",
+  "        var hhmm = String(p.timeStr || '').slice(0, 5) || getISTTimeHHMM(p.createdAt);",
+  "        if (fromTime && hhmm < fromTime) return false;",
+  "        if (toTime && hhmm > toTime) return false;",
+  "        return true;",
+  "      });",
   "      var curM = shiftDateStrClient(anchorDate, -29);",
   "",
   "      var addLocalSalesD = 0, addLocalSalesW = 0, addLocalSalesM = 0;",
@@ -3396,6 +3641,9 @@ const CLIENT_APP_JS = [
   "",
   "      var purD = 0, purW = 0, purM = 0;",
   "      purList.forEach(function(p) {",
+  "        var hhmm = String(p.timeStr || '').slice(0, 5) || getISTTimeHHMM(p.createdAt);",
+  "        if (fromTime && hhmm < fromTime) return;",
+  "        if (toTime && hhmm > toTime) return;",
   "        var d = p.dateStr;",
   "        var a = Number(p.amount || 0);",
   "        if (d === anchorDate) purD += a;",
@@ -3412,29 +3660,37 @@ const CLIENT_APP_JS = [
   "    });",
   "}",
   "",
-  "function renderPurchaseRows(purchases) {",
-  "  var tbody = byId('purchase-body');",
-  "  var totalPur = 0;",
+  "function renderExpenseRows(expenses) {",
+  "  var tbody = byId('expense-body');",
+  "  var totalExp = 0;",
   "  var opSum = 0;",
   "  var perSum = 0;",
+  "  var cashExpSum = 0;",
+  "  var onlineExpSum = 0;",
   "",
   "  if (tbody) {",
-  "    if (!purchases || purchases.length === 0) {",
-  "      tbody.innerHTML = '<tr><td colspan=\"6\" style=\"text-align:center;color:#94a3b8;padding:18px;\">No raw purchases recorded for this period.</td></tr>';",
+  "    if (!expenses || expenses.length === 0) {",
+  "      tbody.innerHTML = '<tr><td colspan=\"7\" style=\"text-align:center;color:#94a3b8;padding:20px;\">No expenses recorded for this period.</td></tr>';",
   "    } else {",
-  "      tbody.innerHTML = purchases.map(function(p) {",
+  "      tbody.innerHTML = expenses.map(function(p) {",
   "        var amt = Number(p.amount || 0);",
   "        var expType = p.expenseType || classifyExpenseClient(p.rawName, p.note);",
-  "        totalPur += amt;",
+  "        var payMode = (String(p.paymentMethod || 'CASH').toUpperCase() === 'ONLINE') ? 'ONLINE' : 'CASH';",
+  "        totalExp += amt;",
   "        if (expType === 'Personal') perSum += amt;",
   "        else opSum += amt;",
+  "        if (payMode === 'ONLINE') onlineExpSum += amt;",
+  "        else cashExpSum += amt;",
   "",
   "        var badgeColor = expType === 'Personal' ? '#f59e0b' : '#10b981';",
+  "        var modeColor = payMode === 'ONLINE' ? '#38bdf8' : '#10b981';",
+  "        var dtBadge = formatDateTimeBadge(p);",
   "",
   "        return '<tr>' +",
-  "          '<td style=\"white-space:nowrap;\">' + p.dateStr + '</td>' +",
+  "          '<td style=\"white-space:nowrap;\">' + dtBadge + '</td>' +",
   "          '<td><strong>' + p.rawName + '</strong></td>' +",
   "          '<td><span style=\"color:' + badgeColor + ';font-weight:700;font-size:0.78rem;\">' + expType + '</span></td>' +",
+  "          '<td><span style=\"color:' + modeColor + ';font-weight:700;font-size:0.78rem;\">' + (payMode === 'ONLINE' ? 'ONLINE / UPI' : 'CASH') + '</span></td>' +",
   "          '<td style=\"color:#94a3b8;\">' + (p.note || '-') + '</td>' +",
   "          '<td style=\"color:#f87171;font-weight:700;\">₹' + amt + '</td>' +",
   "          '<td><button type=\"button\" class=\"del-btn\" data-pur-id=\"' + p._id + '\">Delete</button></td>' +",
@@ -3443,22 +3699,63 @@ const CLIENT_APP_JS = [
   "    }",
   "  }",
   "",
-  "  setText('stat-purchases', String(totalPur));",
-  "  setText('stat-op-exp', String(opSum));",
-  "  setText('stat-per-exp', String(perSum));",
+  "  setText('exp-stat-total', String(totalExp));",
+  "  setText('exp-stat-op', String(opSum));",
+  "  setText('exp-stat-per', String(perSum));",
+  "  setText('exp-stat-cash', String(cashExpSum));",
+  "  setText('exp-stat-online', String(onlineExpSum));",
   "}",
   "",
-  "function loadPurchases() {",
+  "function loadExpensesForLedgerCards() {",
   "  var state = getLedgerFilterState();",
-  "  var query = buildFilterQuery();",
+  "  var query = buildQueryFromState(state);",
   "",
   "  var localPur = getLocalPurchases().filter(function(p) {",
-  "    return matchesPurchaseDateRange(p, state);",
+  "    return matchesDateTimeWindowClient(p, state);",
+  "  });",
+  "",
+  "  function applySums(list) {",
+  "    var totalExp = 0;",
+  "    var opSum = 0;",
+  "    var perSum = 0;",
+  "    (list || []).forEach(function(p) {",
+  "      var amt = Number(p.amount || 0);",
+  "      var expType = p.expenseType || classifyExpenseClient(p.rawName, p.note);",
+  "      totalExp += amt;",
+  "      if (expType === 'Personal') perSum += amt;",
+  "      else opSum += amt;",
+  "    });",
+  "    cachedExpenseTotalSum = totalExp;",
+  "    cachedOperationalExpSum = opSum;",
+  "    cachedPersonalExpSum = perSum;",
+  "    updateLedgerPrimaryCards();",
+  "  }",
+  "",
+  "  fetch('/api/purchases' + query)",
+  "    .then(function(res) {",
+  "      if (!res.ok) throw new Error('Expense fetch failed');",
+  "      return res.json();",
+  "    })",
+  "    .then(function(data) {",
+  "      var serverPur = data.purchases || [];",
+  "      applySums(serverPur.concat(localPur));",
+  "    })",
+  "    .catch(function() {",
+  "      applySums(localPur);",
+  "    });",
+  "}",
+  "",
+  "function loadExpensesSection() {",
+  "  var state = getExpenseFilterState();",
+  "  var query = buildQueryFromState(state);",
+  "",
+  "  var localPur = getLocalPurchases().filter(function(p) {",
+  "    return matchesDateTimeWindowClient(p, state);",
   "  });",
   "",
   "  fetch('/api/purchases' + query)",
   "    .then(function(res) {",
-  "      if (!res.ok) throw new Error('Purchase fetch failed');",
+  "      if (!res.ok) throw new Error('Expense fetch failed');",
   "      return res.json();",
   "    })",
   "    .then(function(data) {",
@@ -3467,87 +3764,147 @@ const CLIENT_APP_JS = [
   "      combined.sort(function(a, b) {",
   "        return new Date(b.createdAt) - new Date(a.createdAt);",
   "      });",
-  "      renderPurchaseRows(combined);",
+  "      renderExpenseRows(combined);",
   "    })",
   "    .catch(function() {",
-  "      renderPurchaseRows(localPur);",
+  "      renderExpenseRows(localPur);",
   "    });",
   "}",
   "",
-  "function addPurchaseEntry(e) {",
-  "  e.preventDefault();",
-  "  var nameInput = byId('pur-raw-name');",
-  "  var amtInput = byId('pur-amount');",
-  "  var noteInput = byId('pur-note');",
-  "  var dateInput = byId('pur-date');",
+  "function setExpenseTodayPreset() {",
+  "  var today = getTodayIST();",
+  "  if (byId('exp-filter-from-date')) byId('exp-filter-from-date').value = today;",
+  "  if (byId('exp-filter-from-time')) byId('exp-filter-from-time').value = '';",
+  "  if (byId('exp-filter-to-date')) byId('exp-filter-to-date').value = today;",
+  "  if (byId('exp-filter-to-time')) byId('exp-filter-to-time').value = '';",
+  "  loadExpensesSection();",
+  "}",
   "",
-  "  var rawName = nameInput ? nameInput.value.trim() : '';",
-  "  var amount = amtInput ? parseFloat(amtInput.value) : NaN;",
-  "  var note = noteInput ? noteInput.value.trim() : '';",
-  "  var state = getLedgerFilterState();",
-  "  var dateStr = (dateInput && dateInput.value) || state.fromDate || state.toDate || getTodayIST();",
+  "function setExpenseShiftPreset() {",
+  "  var today = getTodayIST();",
+  "  var tomorrow = shiftDateStrClient(today, 1);",
+  "  if (byId('exp-filter-from-date')) byId('exp-filter-from-date').value = today;",
+  "  if (byId('exp-filter-from-time')) byId('exp-filter-from-time').value = '06:00';",
+  "  if (byId('exp-filter-to-date')) byId('exp-filter-to-date').value = tomorrow;",
+  "  if (byId('exp-filter-to-time')) byId('exp-filter-to-time').value = '02:00';",
+  "  loadExpensesSection();",
+  "}",
   "",
-  "  if (!rawName || isNaN(amount) || amount <= 0) {",
-  "    showToast('Enter raw item & valid amount');",
-  "    return;",
-  "  }",
+  "function resetExpenseFilters() {",
+  "  if (byId('exp-filter-from-date')) byId('exp-filter-from-date').value = '';",
+  "  if (byId('exp-filter-from-time')) byId('exp-filter-from-time').value = '';",
+  "  if (byId('exp-filter-to-date')) byId('exp-filter-to-date').value = '';",
+  "  if (byId('exp-filter-to-time')) byId('exp-filter-to-time').value = '';",
+  "  loadExpensesSection();",
+  "}",
   "",
-  "  var expType = classifyExpenseClient(rawName, note);",
-  "  var menuMatches = extractMenuMatchesClient(rawName + ' ' + note);",
-  "",
+  "function executeExpenseSave(payload, menuMatches) {",
   "  var btn = byId('pur-add-btn');",
   "  if (btn) btn.disabled = true;",
   "",
   "  fetch('/api/purchases', {",
   "    method: 'POST',",
   "    headers: { 'Content-Type': 'application/json' },",
-  "    body: JSON.stringify({ rawName: rawName, amount: amount, note: note, dateStr: dateStr })",
+  "    body: JSON.stringify(payload)",
   "  })",
   "  .then(function(res) {",
   "    if (!res.ok) throw new Error('Save failed');",
   "    return res.json();",
   "  })",
   "  .then(function(data) {",
-  "    if (nameInput) nameInput.value = '';",
-  "    if (amtInput) amtInput.value = '';",
-  "    if (noteInput) noteInput.value = '';",
+  "    if (byId('pur-raw-name')) byId('pur-raw-name').value = '';",
+  "    if (byId('pur-amount')) byId('pur-amount').value = '';",
+  "    if (byId('pur-note')) byId('pur-note').value = '';",
+  "    if (byId('pur-time')) byId('pur-time').value = getCurrentTimeIST();",
+  "",
+  "    var modeTag = payload.paymentMethod === 'ONLINE' ? 'ONLINE' : 'CASH';",
   "    if (data && Array.isArray(data.addedInventory) && data.addedInventory.length > 0) {",
   "      var summary = data.addedInventory.map(function(x) { return '+' + x.qty + ' ' + x.productName; }).join(', ');",
-  "      showToast('Purchase added (' + expType + ') & Stock updated: ' + summary);",
+  "      showToast('Expense saved (' + payload.expenseType + ' | ' + modeTag + ') & Stock: ' + summary);",
   "      loadInventory();",
   "    } else {",
-  "      showToast('Purchase added (' + expType + ')!');",
+  "      showToast('Expense saved (' + payload.expenseType + ' | ' + modeTag + ') at ' + payload.timeStr + '!');",
   "    }",
-  "    loadLedger();",
+  "    loadExpensesSection();",
+  "    loadExpensesForLedgerCards();",
   "  })",
   "  .catch(function() {",
-  "    saveLocalPurchase(rawName, amount, note, dateStr, expType);",
-  "    var localAdded = addMatchesToInventoryLocally(menuMatches, note || rawName, dateStr);",
-  "    if (nameInput) nameInput.value = '';",
-  "    if (amtInput) amtInput.value = '';",
-  "    if (noteInput) noteInput.value = '';",
+  "    saveLocalPurchase(",
+  "      payload.rawName,",
+  "      payload.amount,",
+  "      payload.note,",
+  "      payload.dateStr,",
+  "      payload.timeStr,",
+  "      payload.expenseType,",
+  "      payload.paymentMethod",
+  "    );",
+  "    var localAdded = addMatchesToInventoryLocally(menuMatches, payload.note || payload.rawName, payload.dateStr);",
+  "    if (byId('pur-raw-name')) byId('pur-raw-name').value = '';",
+  "    if (byId('pur-amount')) byId('pur-amount').value = '';",
+  "    if (byId('pur-note')) byId('pur-note').value = '';",
+  "    if (byId('pur-time')) byId('pur-time').value = getCurrentTimeIST();",
+  "",
+  "    var modeTag = payload.paymentMethod === 'ONLINE' ? 'ONLINE' : 'CASH';",
   "    if (localAdded.length > 0) {",
-  "      showToast('Saved locally & Stock updated: ' + localAdded.join(', '));",
+  "      showToast('Saved locally (' + modeTag + ') & Stock: ' + localAdded.join(', '));",
   "    } else {",
-  "      showToast('Saved purchase locally (' + expType + ')');",
+  "      showToast('Expense saved locally (' + payload.expenseType + ' | ' + modeTag + ')');",
   "    }",
-  "    loadLedger();",
+  "    loadExpensesSection();",
+  "    loadExpensesForLedgerCards();",
   "  })",
   "  .finally(function() {",
   "    if (btn) btn.disabled = false;",
   "  });",
   "}",
   "",
+  "function addExpenseEntry(e) {",
+  "  e.preventDefault();",
+  "  var nameInput = byId('pur-raw-name');",
+  "  var amtInput = byId('pur-amount');",
+  "  var typeSelect = byId('pur-expense-type');",
+  "  var noteInput = byId('pur-note');",
+  "  var dateInput = byId('pur-date');",
+  "  var timeInput = byId('pur-time');",
+  "",
+  "  var rawName = nameInput ? nameInput.value.trim() : '';",
+  "  var amount = amtInput ? parseFloat(amtInput.value) : NaN;",
+  "  var note = noteInput ? noteInput.value.trim() : '';",
+  "  var dateStr = (dateInput && dateInput.value) || getTodayIST();",
+  "  var timeStr = (timeInput && timeInput.value) || getCurrentTimeIST();",
+  "",
+  "  if (!rawName || isNaN(amount) || amount <= 0) {",
+  "    showToast('Enter expense description & valid amount');",
+  "    return;",
+  "  }",
+  "",
+  "  var selectedType = typeSelect ? typeSelect.value : 'AUTO';",
+  "  var expType = (selectedType === 'Personal' || selectedType === 'Operational')",
+  "    ? selectedType",
+  "    : classifyExpenseClient(rawName, note);",
+  "  var menuMatches = extractMenuMatchesClient(rawName + ' ' + note);",
+  "",
+  "  openPaymentModal({",
+  "    title: expType + ' Expense — ₹' + amount,",
+  "    meta: 'Mark whether this expense was paid Online or Cash:',",
+  "    onlineLabel: 'Online / UPI',",
+  "    cashLabel: 'Cash',",
+  "    onSelect: function(method) {",
+  "      executeExpenseSave({",
+  "        rawName: rawName,",
+  "        amount: amount,",
+  "        expenseType: expType,",
+  "        paymentMethod: method,",
+  "        note: note,",
+  "        dateStr: dateStr,",
+  "        timeStr: timeStr",
+  "      }, menuMatches);",
+  "    }",
+  "  });",
+  "}",
+  "",
   "function buildFilterQuery() {",
-  "  var params = [];",
-  "  var state = getLedgerFilterState();",
-  "",
-  "  if (state.fromDate) params.push('fromDate=' + encodeURIComponent(state.fromDate));",
-  "  if (state.fromTime) params.push('fromTime=' + encodeURIComponent(state.fromTime));",
-  "  if (state.toDate) params.push('toDate=' + encodeURIComponent(state.toDate));",
-  "  if (state.toTime) params.push('toTime=' + encodeURIComponent(state.toTime));",
-  "",
-  "  return params.length > 0 ? '?' + params.join('&') : '';",
+  "  return buildQueryFromState(getLedgerFilterState());",
   "}",
   "",
   "function loadLedger() {",
@@ -3555,7 +3912,7 @@ const CLIENT_APP_JS = [
   "  var url = '/api/ledger' + buildFilterQuery();",
   "",
   "  var localEntries = getLocalEntries().filter(function(e) {",
-  "    return matchesLedgerDateTimeWindow(e, state);",
+  "    return matchesDateTimeWindowClient(e, state);",
   "  });",
   "",
   "  fetch(url)",
@@ -3577,7 +3934,7 @@ const CLIENT_APP_JS = [
   "      loadGrowthAndProfit(localEntries);",
   "    });",
   "",
-  "  loadPurchases();",
+  "  loadExpensesForLedgerCards();",
   "}",
   "",
   "function exportExcel() {",
@@ -3644,10 +4001,15 @@ const CLIENT_APP_JS = [
   "document.addEventListener('DOMContentLoaded', function() {",
   "  try {",
   "    var today = getTodayIST();",
+  "    var nowTime = getCurrentTimeIST();",
   "    if (byId('filter-from-date')) byId('filter-from-date').value = today;",
   "    if (byId('filter-to-date')) byId('filter-to-date').value = today;",
+  "    if (byId('exp-filter-from-date')) byId('exp-filter-from-date').value = today;",
+  "    if (byId('exp-filter-to-date')) byId('exp-filter-to-date').value = today;",
+  "    if (byId('tally-from-date')) byId('tally-from-date').value = today;",
+  "    if (byId('tally-to-date')) byId('tally-to-date').value = today;",
   "    if (byId('pur-date')) byId('pur-date').value = today;",
-  "    if (byId('tally-date')) byId('tally-date').value = today;",
+  "    if (byId('pur-time')) byId('pur-time').value = nowTime;",
   "    if (byId('inv-date')) byId('inv-date').value = today;",
   "",
   "    populateInventoryProductSelect();",
@@ -3673,6 +4035,7 @@ const CLIENT_APP_JS = [
   "    on('tab-pos', 'click', function() { switchTab('pos'); });",
   "    on('tab-inventory', 'click', function() { switchTab('inventory'); });",
   "    on('tab-ruq-kar', 'click', function() { switchTab('ruq-kar'); });",
+  "    on('tab-expenses', 'click', function() { switchTab('expenses'); });",
   "    on('tab-ledger', 'click', function() { switchTab('ledger'); });",
   "    on('tab-tally', 'click', function() { switchTab('tally'); });",
   "",
@@ -3716,7 +4079,22 @@ const CLIENT_APP_JS = [
   "    on('shift-date-btn', 'click', setShopShiftPreset);",
   "    on('reset-date-btn', 'click', resetFilters);",
   "    on('export-excel-btn', 'click', exportExcel);",
-  "    on('purchase-form', 'submit', addPurchaseEntry);",
+  "",
+  "    on('exp-filter-from-date', 'change', function() {",
+  "      var fromD = byId('exp-filter-from-date').value;",
+  "      var toEl = byId('exp-filter-to-date');",
+  "      if (fromD && toEl && (!toEl.value || toEl.value < fromD)) {",
+  "        toEl.value = fromD;",
+  "      }",
+  "      loadExpensesSection();",
+  "    });",
+  "    on('exp-filter-from-time', 'change', loadExpensesSection);",
+  "    on('exp-filter-to-date', 'change', loadExpensesSection);",
+  "    on('exp-filter-to-time', 'change', loadExpensesSection);",
+  "    on('exp-today-btn', 'click', setExpenseTodayPreset);",
+  "    on('exp-shift-btn', 'click', setExpenseShiftPreset);",
+  "    on('exp-reset-btn', 'click', resetExpenseFilters);",
+  "    on('purchase-form', 'submit', addExpenseEntry);",
   "",
   "    on('rk-create-form', 'submit', createOrSelectRuqKarCustomer);",
   "    on('rk-settle-btn', 'click', settleSelectedRuqKarToLedger);",
@@ -3737,8 +4115,25 @@ const CLIENT_APP_JS = [
   "      adjustRuqKarItemQty(idx, delta);",
   "    });",
   "",
-  "    on('tally-date', 'change', loadTallySection);",
-  "    ['tally-opening-cash', 'tally-cash-counted', 'tally-upi-received'].forEach(function(id) {",
+  "    on('tally-from-date', 'change', function() {",
+  "      var fromD = byId('tally-from-date').value;",
+  "      var toEl = byId('tally-to-date');",
+  "      if (fromD && toEl && (!toEl.value || toEl.value < fromD)) {",
+  "        toEl.value = fromD;",
+  "      }",
+  "      loadTallySection();",
+  "    });",
+  "    on('tally-from-time', 'change', loadTallySection);",
+  "    on('tally-to-date', 'change', loadTallySection);",
+  "    on('tally-to-time', 'change', loadTallySection);",
+  "    on('tally-today-btn', 'click', setTallyTodayPreset);",
+  "    on('tally-shift-btn', 'click', setTallyShiftPreset);",
+  "    on('tally-reset-btn', 'click', resetTallyFilters);",
+  "    on('tally-upi-received', 'input', function() {",
+  "      this.setAttribute('data-manual', '1');",
+  "      recalculateTallyUI();",
+  "    });",
+  "    ['tally-opening-cash', 'tally-cash-counted'].forEach(function(id) {",
   "      on(id, 'input', recalculateTallyUI);",
   "    });",
   "    on('tally-form', 'submit', saveTallySection);",
@@ -3787,20 +4182,22 @@ const CLIENT_APP_JS = [
   "      });",
   "    });",
   "",
-  "    on('purchase-body', 'click', function(e) {",
+  "    on('expense-body', 'click', function(e) {",
   "      var btn = e.target.closest('.del-btn');",
   "      if (!btn) return;",
   "      var id = btn.getAttribute('data-pur-id');",
-  "      if (!id || !confirm('Delete this purchase entry?')) return;",
+  "      if (!id || !confirm('Delete this expense entry?')) return;",
   "",
   "      if (String(id).indexOf('local_pur_') === 0) {",
   "        deleteLocalPurchase(id);",
-  "        loadLedger();",
+  "        loadExpensesSection();",
+  "        loadExpensesForLedgerCards();",
   "        return;",
   "      }",
   "",
   "      fetch('/api/purchases/' + id, { method: 'DELETE' }).then(function() {",
-  "        loadLedger();",
+  "        loadExpensesSection();",
+  "        loadExpensesForLedgerCards();",
   "      });",
   "    });",
   "  } catch (err) {",
@@ -3901,7 +4298,7 @@ app.get('/', function(req, res) {
     main {
       flex: 1;
       padding: 16px;
-      max-width: 1100px;
+      max-width: 1120px;
       width: 100%;
       margin: 0 auto;
     }
@@ -4078,7 +4475,7 @@ app.get('/', function(req, res) {
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       padding-bottom: 12px;
       border-bottom: 1px solid var(--border);
     }
@@ -4088,16 +4485,16 @@ app.get('/', function(req, res) {
       color: var(--accent);
     }
 
-    .tally-summary-grid {
+    .tally-primary-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
       gap: 12px;
       margin-bottom: 18px;
     }
 
     .tally-form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
       gap: 12px;
       margin-bottom: 14px;
     }
@@ -4568,9 +4965,30 @@ app.get('/', function(req, res) {
       cursor: not-allowed;
     }
 
+    .primary-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 10px;
+    }
+
+    .primary-kpi-grid .stat-box {
+      border-color: rgba(245, 158, 11, 0.3);
+      padding: 12px 14px;
+    }
+
+    .primary-kpi-grid .stat-value {
+      font-size: 1.25rem;
+    }
+
+    .stat-sub {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
     .ledger-stats {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
       gap: 10px;
     }
 
@@ -4585,6 +5003,7 @@ app.get('/', function(req, res) {
       font-size: 0.72rem;
       color: var(--text-muted);
       text-transform: uppercase;
+      font-weight: 600;
     }
 
     .stat-value {
@@ -4619,8 +5038,9 @@ app.get('/', function(req, res) {
       flex-wrap: wrap;
     }
 
+    .purchase-header h2,
     .purchase-header h3 {
-      font-size: 1rem;
+      font-size: 1.08rem;
       color: var(--accent);
     }
 
@@ -4629,18 +5049,18 @@ app.get('/', function(req, res) {
       color: var(--text-muted);
     }
 
-    .purchase-form {
+    .expense-form {
       display: grid;
-      grid-template-columns: 1.4fr 1fr 1.2fr 1fr auto;
+      grid-template-columns: 1.4fr 0.8fr 1fr 1.1fr 0.9fr 0.8fr auto;
       gap: 8px;
       align-items: center;
     }
 
-    @media (max-width: 820px) {
-      .purchase-form {
+    @media (max-width: 960px) {
+      .expense-form {
         grid-template-columns: 1fr 1fr;
       }
-      .purchase-form .pur-submit {
+      .expense-form .pur-submit {
         grid-column: span 2;
       }
     }
@@ -4660,7 +5080,7 @@ app.get('/', function(req, res) {
     table {
       width: 100%;
       border-collapse: collapse;
-      min-width: 580px;
+      min-width: 620px;
     }
 
     th, td {
@@ -4735,6 +5155,7 @@ app.get('/', function(req, res) {
       <button type="button" id="tab-pos" class="tab-btn active">POS</button>
       <button type="button" id="tab-inventory" class="tab-btn">Inventory</button>
       <button type="button" id="tab-ruq-kar" class="tab-btn">Ruq_Kar</button>
+      <button type="button" id="tab-expenses" class="tab-btn">Expenses</button>
       <button type="button" id="tab-ledger" class="tab-btn">Ledger</button>
       <button type="button" id="tab-tally" class="tab-btn">Tally (Cash/UPI)</button>
     </div>
@@ -4766,7 +5187,7 @@ app.get('/', function(req, res) {
       <div class="inv-panel">
         <div class="inv-header">
           <h2>Inventory Management (POS Billing Stock)</h2>
-          <span class="purchase-sub">Add Product &amp; Qty — auto-adds from Purchase Book &amp; deducts when billed</span>
+          <span class="purchase-sub">Add Product &amp; Qty — auto-adds from Expenses &amp; deducts when billed</span>
         </div>
 
         <form class="inv-form" id="inventory-form">
@@ -4860,56 +5281,91 @@ app.get('/', function(req, res) {
       </div>
     </section>
 
-    <section id="tally-view" class="view">
-      <div class="tally-card">
-        <div class="tally-header">
-          <h2>Cash &amp; UPI Tally</h2>
-          <div class="date-filter">
-            <span class="filter-label">Tally Date:</span>
-            <input type="date" id="tally-date" />
-          </div>
+    <section id="expenses-view" class="view">
+      <div class="purchase-panel">
+        <div class="purchase-header">
+          <h2>Expenses (Operational &amp; Personal)</h2>
+          <span class="purchase-sub">Every entry adds a Date-Time stamp and asks Online or Cash</span>
         </div>
-
-        <div class="tally-summary-grid">
-          <div class="stat-box">
-            <div class="stat-label">Ledger Sales</div>
-            <div class="stat-value" id="tally-expected-sales" data-val="0">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Net Cash Collection</div>
-            <div class="stat-value" id="tally-net-cash">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Cash + UPI Collected</div>
-            <div class="stat-value" style="color:#10b981;" id="tally-total-collected">₹0.00</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Difference vs Sales</div>
-            <div class="stat-value" id="tally-difference">₹0.00</div>
-          </div>
-        </div>
-
-        <form id="tally-form">
-          <div class="tally-form-grid">
-            <div class="field-group">
-              <label for="tally-opening-cash">Opening Cash (₹)</label>
-              <input type="number" id="tally-opening-cash" placeholder="0.00" min="0" step="0.01" />
-            </div>
-            <div class="field-group">
-              <label for="tally-cash-counted">Closing / Counted Cash (₹)</label>
-              <input type="number" id="tally-cash-counted" placeholder="0.00" min="0" step="0.01" />
-            </div>
-            <div class="field-group">
-              <label for="tally-upi-received">UPI Received (₹)</label>
-              <input type="number" id="tally-upi-received" placeholder="0.00" min="0" step="0.01" />
-            </div>
-            <div class="field-group">
-              <label for="tally-note">Remarks / Note (Optional)</label>
-              <input type="text" id="tally-note" placeholder="e.g., Shift handover / change note" />
-            </div>
-          </div>
-          <button type="submit" id="tally-save-btn" class="pur-submit">Save Tally</button>
+        <form class="expense-form" id="purchase-form">
+          <input type="text" id="pur-raw-name" placeholder="Expense item (e.g., Milk, Gas, Ghar Kiraya)" required />
+          <input type="number" id="pur-amount" placeholder="Amount (₹)" min="0.01" step="0.01" required />
+          <select id="pur-expense-type" title="Expense Category">
+            <option value="AUTO">Auto (Ops / Personal)</option>
+            <option value="Operational">Operational Expense</option>
+            <option value="Personal">Personal Expense</option>
+          </select>
+          <input type="text" id="pur-note" placeholder="Note (optional)" />
+          <input type="date" id="pur-date" />
+          <input type="time" id="pur-time" />
+          <button type="submit" id="pur-add-btn" class="pur-submit">Add Expense</button>
         </form>
+      </div>
+
+      <div class="ledger-controls">
+        <div class="filter-row">
+          <div class="date-filter">
+            <div class="dt-range-group">
+              <span class="dt-group-badge">From</span>
+              <span class="filter-label">Date from:</span>
+              <input type="date" id="exp-filter-from-date" />
+              <span class="filter-label">Time from:</span>
+              <input type="time" id="exp-filter-from-time" />
+            </div>
+            <div class="dt-range-group">
+              <span class="dt-group-badge">To</span>
+              <span class="filter-label">Date to:</span>
+              <input type="date" id="exp-filter-to-date" />
+              <span class="filter-label">Time to:</span>
+              <input type="time" id="exp-filter-to-time" />
+            </div>
+            <button type="button" id="exp-today-btn" class="preset-btn">Today</button>
+            <button type="button" id="exp-shift-btn" class="preset-btn">Shop Shift (6AM–2AM)</button>
+            <button type="button" id="exp-reset-btn" class="preset-btn">Show All</button>
+          </div>
+        </div>
+
+        <div class="ledger-stats">
+          <div class="stat-box">
+            <div class="stat-label">Total Expenses</div>
+            <div class="stat-value" style="color:#f87171;">₹<span id="exp-stat-total">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Operational Expenses</div>
+            <div class="stat-value" style="color:#10b981;">₹<span id="exp-stat-op">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Personal Expenses</div>
+            <div class="stat-value" style="color:#f59e0b;">₹<span id="exp-stat-per">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Cash Expenses</div>
+            <div class="stat-value" style="color:#34d399;">₹<span id="exp-stat-cash">0</span></div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Online Expenses</div>
+            <div class="stat-value" style="color:#38bdf8;">₹<span id="exp-stat-online">0</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ledger-card">
+        <table>
+          <thead>
+            <tr>
+              <th>Date &amp; Time (IST)</th>
+              <th>Expense</th>
+              <th>Category</th>
+              <th>Mode</th>
+              <th>Note</th>
+              <th>Amount</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="expense-body">
+            <tr><td colspan="7" style="text-align:center;color:#94a3b8;">Loading expenses...</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -4918,50 +5374,45 @@ app.get('/', function(req, res) {
         <div class="filter-row">
           <div class="date-filter">
             <div class="dt-range-group">
-              <span class="dt-group-badge">Shop Open</span>
+              <span class="dt-group-badge">From</span>
               <span class="filter-label">Date from:</span>
               <input type="date" id="filter-from-date" />
               <span class="filter-label">Time from:</span>
               <input type="time" id="filter-from-time" />
             </div>
             <div class="dt-range-group">
-              <span class="dt-group-badge">Shop Close</span>
+              <span class="dt-group-badge">To</span>
               <span class="filter-label">Date to:</span>
               <input type="date" id="filter-to-date" />
               <span class="filter-label">Time to:</span>
               <input type="time" id="filter-to-time" />
             </div>
             <button type="button" id="today-date-btn" class="preset-btn">Today</button>
-            <button type="button" id="shift-date-btn" class="preset-btn" title="Today 06:00 AM to Next Day 02:00 AM">Late-Night Shift</button>
-            <button type="button" id="reset-date-btn" class="preset-btn">All</button>
+            <button type="button" id="shift-date-btn" class="preset-btn">Shop Shift (6AM–2AM)</button>
+            <button type="button" id="reset-date-btn" class="preset-btn">Show All</button>
           </div>
           <button type="button" id="export-excel-btn" class="export-btn">Export Excel (.xlsx)</button>
         </div>
-        <div class="ledger-stats">
+
+        <div class="primary-kpi-grid">
           <div class="stat-box">
-            <div class="stat-label">Bills</div>
-            <div class="stat-value" id="stat-entries">0</div>
+            <div class="stat-label">Sale (Total Revenue)</div>
+            <div class="stat-value" style="color:#10b981;">₹<span id="stat-revenue">0</span></div>
+            <div class="stat-sub">Filtered period sales</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Items Sold</div>
-            <div class="stat-value" id="stat-qty">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Revenue</div>
-            <div class="stat-value">₹<span id="stat-revenue">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Operational Exp</div>
-            <div class="stat-value" style="color:#10b981;">₹<span id="stat-op-exp">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Personal Exp</div>
-            <div class="stat-value" style="color:#f59e0b;">₹<span id="stat-per-exp">0</span></div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">Total Expenses</div>
+            <div class="stat-label">Expenses (Op + Per)</div>
             <div class="stat-value" style="color:#f87171;">₹<span id="stat-purchases">0</span></div>
+            <div class="stat-sub" id="stat-exp-split-note">Op: ₹0 + Per: ₹0</div>
           </div>
+          <div class="stat-box">
+            <div class="stat-label">Profit (Sale - Expenses)</div>
+            <div class="stat-value" id="stat-net-profit">₹0</div>
+            <div class="stat-sub">Net earnings for period</div>
+          </div>
+        </div>
+
+        <div class="ledger-stats">
           <div class="stat-box">
             <div class="stat-label">Daily Profit</div>
             <div class="stat-value" id="stat-profit-daily">₹0</div>
@@ -4975,11 +5426,19 @@ app.get('/', function(req, res) {
             <div class="stat-value" id="stat-profit-monthly">₹0</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">ABV</div>
+            <div class="stat-label">Total Bills</div>
+            <div class="stat-value" id="stat-entries">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Items Sold</div>
+            <div class="stat-value" id="stat-qty">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">ABV (Avg Bill)</div>
             <div class="stat-value">₹<span id="stat-abv">0.00</span></div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">UPT</div>
+            <div class="stat-label">UPT (Units/Bill)</div>
             <div class="stat-value" id="stat-upt">0.00</div>
           </div>
           <div class="stat-box">
@@ -4987,7 +5446,7 @@ app.get('/', function(req, res) {
             <div class="stat-value" id="stat-growth-sdlw">0.0%</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">vs Last Wk (Mon–Sun)</div>
+            <div class="stat-label">vs Last Week (Mon–Sun)</div>
             <div class="stat-value" id="stat-growth-lw">0.0%</div>
           </div>
           <div class="stat-box">
@@ -5001,10 +5460,10 @@ app.get('/', function(req, res) {
         <table>
           <thead>
             <tr>
-              <th>Date &amp; Time</th>
+              <th>Date &amp; Time (IST)</th>
               <th>Mode</th>
-              <th>Sold Items</th>
-              <th>Qty</th>
+              <th>Items Sold</th>
+              <th>Total Qty</th>
               <th>Amount</th>
               <th>Action</th>
             </tr>
@@ -5014,59 +5473,112 @@ app.get('/', function(req, res) {
           </tbody>
         </table>
       </div>
+    </section>
 
-      <div class="purchase-panel">
-        <div class="purchase-header">
-          <h3>Purchase Book (Auto Personal/Ops &amp; Menu Inventory Sync)</h3>
-          <span class="purchase-sub">Matching menu words auto-add stock; personal/ops words auto-classify</span>
+    <section id="tally-view" class="view">
+      <div class="tally-card">
+        <div class="tally-header">
+          <h2>Cash &amp; UPI Tally</h2>
+          <div class="date-filter">
+            <div class="dt-range-group">
+              <span class="dt-group-badge">From</span>
+              <span class="filter-label">Date from:</span>
+              <input type="date" id="tally-from-date" />
+              <span class="filter-label">Time from:</span>
+              <input type="time" id="tally-from-time" />
+            </div>
+            <div class="dt-range-group">
+              <span class="dt-group-badge">To</span>
+              <span class="filter-label">Date to:</span>
+              <input type="date" id="tally-to-date" />
+              <span class="filter-label">Time to:</span>
+              <input type="time" id="tally-to-time" />
+            </div>
+            <button type="button" id="tally-today-btn" class="preset-btn">Today</button>
+            <button type="button" id="tally-shift-btn" class="preset-btn">Shop Shift (6AM–2AM)</button>
+            <button type="button" id="tally-reset-btn" class="preset-btn">Show All</button>
+          </div>
         </div>
-        <form class="purchase-form" id="purchase-form">
-          <input type="text" id="pur-raw-name" placeholder="e.g., Cookie ₹10 x 20 or Ghar Kiraya" required />
-          <input type="number" id="pur-amount" placeholder="Amount (₹)" min="0.01" step="0.01" required />
-          <input type="text" id="pur-note" placeholder="Note (e.g., Personal / Home / Cafe)" />
-          <input type="date" id="pur-date" />
-          <button type="submit" id="pur-add-btn" class="pur-submit">Add Purchase</button>
-        </form>
-      </div>
 
-      <div class="ledger-card">
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Raw Material / Expense</th>
-              <th>Type</th>
-              <th>Note</th>
-              <th>Cost</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody id="purchase-body">
-            <tr><td colspan="6" style="text-align:center;color:#94a3b8;">Loading purchases...</td></tr>
-          </tbody>
-        </table>
+        <div class="tally-primary-grid">
+          <div class="stat-box" style="border-color:rgba(16,185,129,0.4);">
+            <div class="stat-label">Cash in Hand (Net Cash)</div>
+            <div class="stat-value" style="font-size:1.3rem;color:#10b981;" id="tally-cash-in-hand" data-val="0">₹0.00</div>
+            <div class="stat-sub" id="tally-cash-exp-note">Cash Sale ₹0 - Cash Exp ₹0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Cash Sale (POS)</div>
+            <div class="stat-value" style="color:#34d399;" id="tally-cash-sale" data-val="0">₹0.00</div>
+            <div class="stat-sub">Bills marked Cash</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">UPI / Online Sale (POS)</div>
+            <div class="stat-value" style="color:#38bdf8;" id="tally-upi-sale" data-val="0">₹0.00</div>
+            <div class="stat-sub">Bills marked Online / UPI</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Total Ledger Sale</div>
+            <div class="stat-value" id="tally-ledger-sale" data-val="0">₹0.00</div>
+            <div class="stat-sub">Cash Sale + Online Sale</div>
+          </div>
+        </div>
+
+        <form id="tally-form">
+          <div class="tally-form-grid">
+            <div class="field-group">
+              <label for="tally-opening-cash">Opening Cash Drawer (₹)</label>
+              <input type="number" id="tally-opening-cash" step="0.01" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label for="tally-cash-counted">Closing Cash Counted (₹)</label>
+              <input type="number" id="tally-cash-counted" step="0.01" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label for="tally-upi-received">UPI / QR App Received (₹)</label>
+              <input type="number" id="tally-upi-received" step="0.01" placeholder="0.00" />
+            </div>
+            <div class="field-group">
+              <label for="tally-note">Tally Note</label>
+              <input type="text" id="tally-note" placeholder="e.g., Matched Paytm/PhonePe & cash box" />
+            </div>
+          </div>
+
+          <div class="ledger-stats" style="margin-bottom:14px;">
+            <div class="stat-box">
+              <div class="stat-label">Physical Drawer Net (Closing - Opening)</div>
+              <div class="stat-value" id="tally-drawer-net">₹0.00</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Overall Tally Difference (Short / Excess)</div>
+              <div class="stat-value" id="tally-difference">₹0.00</div>
+            </div>
+          </div>
+
+          <button type="submit" id="tally-save-btn" class="save-btn">Save Tally</button>
+        </form>
       </div>
     </section>
   </main>
 
   <div class="md-modal-backdrop" id="pay-modal-backdrop">
     <div class="md-modal-card">
-      <div class="md-modal-title" id="pay-modal-title">Choose Payment Method</div>
-      <div class="md-modal-meta" id="pay-modal-meta">Select Online or Cash before saving to Ledger</div>
+      <div class="md-modal-title" id="pay-modal-title">Choose Payment Mode</div>
+      <div class="md-modal-meta" id="pay-modal-meta">Select Online or Cash</div>
+
       <div class="pay-choice-grid">
-        <button type="button" class="pay-online-btn" id="pay-online-btn">Online</button>
+        <button type="button" class="pay-online-btn" id="pay-online-btn">Online / UPI</button>
         <button type="button" class="pay-cash-btn" id="pay-cash-btn">Cash</button>
       </div>
-      <div class="md-modal-actions" style="grid-template-columns:1fr;">
-        <button type="button" class="md-close-btn" id="pay-cancel-btn">Cancel</button>
-      </div>
+
+      <button type="button" class="md-close-btn" id="pay-cancel-btn" style="width:100%;">Cancel</button>
     </div>
   </div>
 
   <div class="md-modal-backdrop" id="md-modal-backdrop">
     <div class="md-modal-card">
       <div class="md-modal-title" id="md-modal-title">Markdown</div>
-      <div class="md-modal-meta" id="md-modal-meta">Tap 1–10 to apply</div>
+      <div class="md-modal-meta" id="md-modal-meta">Tap 1–10 to apply discount</div>
+
       <div class="md-keypad-grid">
         <button type="button" class="md-num-btn" data-val="1">1</button>
         <button type="button" class="md-num-btn" data-val="2">2</button>
@@ -5079,14 +5591,15 @@ app.get('/', function(req, res) {
         <button type="button" class="md-num-btn" data-val="9">9</button>
         <button type="button" class="md-num-btn" data-val="10">10</button>
       </div>
+
       <div class="md-modal-actions">
-        <button type="button" class="md-clear-btn" id="md-clear-btn">Clear MD</button>
+        <button type="button" class="md-clear-btn" id="md-clear-btn">Clear (₹0)</button>
         <button type="button" class="md-close-btn" id="md-close-btn">Cancel</button>
       </div>
     </div>
   </div>
 
-  <div class="toast" id="toast">Saved to Ledger!</div>
+  <div class="toast" id="toast">Saved!</div>
 
   <script src="/app.js"></script>
 </body>
@@ -5096,3 +5609,4 @@ app.get('/', function(req, res) {
 app.listen(PORT, function() {
   console.log('Server running on port ' + PORT);
 });
+```[cite: 5]
