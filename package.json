@@ -1,12 +1,10 @@
 {
-  "name": "daily-sales-ledger-fire-pos-server",
+  "name": "daily-sales-ledger-fire-pos",
   "version": "1.0.0",
   "private": true,
-  "main": "server.js",
+  "description": "Offline-first POS, Ruq_Kar, expenses, inventory, and dashboard with Web Audio fire blast.",
   "scripts": {
-    "start": "node server.js"
-  },
-  "dependencies": {
-    "express": "^4.21.0"
+    "start": "npx --yes serve . -l ${PORT:-3000}",
+    "dev": "python3 -m http.server 3000"
   }
 }
