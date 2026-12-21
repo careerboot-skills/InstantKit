@@ -5,6 +5,7 @@ const ExcelJS = require('exceljs');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/cafe_ledger';
+const OPENING_PASSWORD = process.env.OPENING_PASSWORD || 'Closed121';
 
 const MENU_ITEMS = [
   { id: 'chai-10', name: 'Chai', price: 10 },
@@ -293,6 +294,15 @@ function normalizeRuqKarItems(rawItems) {
 
   return { items: formatted, totalAmount: totalAmount, totalQty: totalQty };
 }
+
+// --- OPENING AUTH ROUTE ---
+app.post('/api/unlock', function(req, res) {
+  var password = String((req.body && req.body.password) || '');
+  if (password === OPENING_PASSWORD) {
+    return res.json({ success: true });
+  }
+  return res.status(401).json({ success: false, error: 'Wrong password' });
+});
 
 // --- INVENTORY ROUTES ---
 app.get('/api/inventory', async function(req, res) {
@@ -924,6 +934,9 @@ var pendingPaymentConfirm = null;
 var ruqKarAccounts = [];
 var selectedRuqKarId = null;
 var inventoryItems = [];
+var audioCtx = null;
+var rainTimer = null;
+var autoDismissTimer = null;
 
 function byId(id) { return document.getElementById(id); }
 function setText(id, text) { var el = byId(id); if (el) el.textContent = text; }
@@ -947,6 +960,179 @@ function formatISTDateTime(iso) {
   });
 }
 
+// --- STRONG FIRE SOUND ENGINE (WEB AUDIO API) ---
+function ensureAudioCtx() {
+  var Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playStrongFireBillSound() {
+  try {
+    var ctx = ensureAudioCtx();
+    if (!ctx) return;
+    var now = ctx.currentTime;
+
+    // 1. Sub-bass impact boom
+    var sub = ctx.createOscillator();
+    var subGain = ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+    subGain.gain.setValueAtTime(0.65, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.48);
+
+    // 2. Filtered fire roar noise burst
+    var bufferSize = Math.floor(ctx.sampleRate * 0.65);
+    var noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    var data = noiseBuffer.getChannelData(0);
+    for (var i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.35);
+    }
+    var noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+
+    var filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(680, now);
+    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.14);
+    filter.frequency.exponentialRampToValueAtTime(360, now + 0.62);
+    filter.Q.value = 1.4;
+
+    var noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.85, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.64);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 3. Crisp fiery crackle / cash-register chime
+    [880, 1320, 1760].forEach(function(freq, idx) {
+      var osc = ctx.createOscillator();
+      var g = ctx.createGain();
+      var t = now + 0.05 + idx * 0.055;
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + 0.12);
+      g.gain.setValueAtTime(0.14, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  } catch (e) {}
+}
+
+// --- ₹200 / ₹500 RAINING NOTES ANIMATION ---
+function spawnNoteBurst(count) {
+  var layer = byId('note-rain-layer');
+  if (!layer) return;
+  var denoms = [
+    { label: '₹500', cls: 'note-500' },
+    { label: '₹200', cls: 'note-200' }
+  ];
+  for (var i = 0; i < count; i++) {
+    var pick = denoms[i % 2];
+    var note = document.createElement('div');
+    note.className = 'rain-note ' + pick.cls;
+    note.style.left = (Math.random() * 96) + '%';
+    note.style.animationDuration = (1.5 + Math.random() * 1.8) + 's';
+    note.style.animationDelay = (Math.random() * 0.45) + 's';
+    note.style.setProperty('--rot', ((Math.random() * 80) - 40) + 'deg');
+    note.innerHTML =
+      '<span class="note-corner">RBI</span>' +
+      '<span class="note-val">' + pick.label + '</span>' +
+      '<span class="note-emblem">🔥</span>';
+    layer.appendChild(note);
+    setTimeout((function(el) {
+      return function() { if (el && el.parentNode) el.parentNode.removeChild(el); };
+    })(note), 3600);
+  }
+}
+
+function triggerOpeningRain() {
+  var overlay = byId('rain-opening-overlay');
+  if (!overlay) return;
+  overlay.classList.add('open');
+  playStrongFireBillSound();
+  spawnNoteBurst(34);
+
+  clearInterval(rainTimer);
+  rainTimer = setInterval(function() {
+    spawnNoteBurst(16);
+  }, 650);
+
+  clearTimeout(autoDismissTimer);
+  autoDismissTimer = setTimeout(function() {
+    dismissOpeningRain();
+  }, 3800);
+}
+
+function dismissOpeningRain() {
+  clearInterval(rainTimer);
+  clearTimeout(autoDismissTimer);
+  var overlay = byId('rain-opening-overlay');
+  if (overlay) overlay.classList.remove('open');
+  var layer = byId('note-rain-layer');
+  if (layer) layer.innerHTML = '';
+}
+
+function unlockAppFlow(password) {
+  var errEl = byId('lock-error');
+  var btn = byId('lock-submit-btn');
+  errEl.textContent = '';
+  btn.disabled = true;
+  btn.textContent = 'Checking...';
+
+  ensureAudioCtx();
+
+  fetch('/api/unlock', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: password })
+  })
+  .then(function(res) {
+    return res.json().then(function(data) {
+      if (!res.ok || !data.success) throw new Error(data.error || 'Wrong password');
+      return data;
+    });
+  })
+  .then(function() {
+    sessionStorage.setItem('cafe_pos_unlocked', '1');
+    byId('lock-screen').classList.remove('open');
+    triggerOpeningRain();
+  })
+  .catch(function(err) {
+    errEl.textContent = err.message || 'Invalid password';
+    var card = byId('lock-card');
+    card.classList.remove('shake');
+    void card.offsetWidth;
+    card.classList.add('shake');
+  })
+  .finally(function() {
+    btn.disabled = false;
+    btn.textContent = 'Unlock & Rain ₹200/₹500';
+  });
+}
+
+function lockApp() {
+  sessionStorage.removeItem('cafe_pos_unlocked');
+  dismissOpeningRain();
+  byId('lock-password').value = '';
+  byId('lock-error').textContent = '';
+  byId('lock-screen').classList.add('open');
+}
+
+// --- INVENTORY HELPERS ---
 function getStockRecord(menuId) {
   return inventoryItems.find(function(inv) { return inv.productKey === menuId; }) || null;
 }
@@ -1200,9 +1386,10 @@ function saveToLedger() {
         });
       })
       .then(function() {
+        playStrongFireBillSound();
         clearCart();
         loadInventory();
-        showToast('Bill saved (' + method + ') to Ledger!');
+        showToast('🔥 Bill saved (' + method + ')!');
       })
       .catch(function(err) {
         showToast(err.message || 'Error saving bill');
@@ -1428,7 +1615,7 @@ function addItemToSelectedRuqKar(item) {
   .then(function() {
     loadRuqKar();
     loadInventory();
-    showToast('Added ' + item.name + ' ₹' + item.price + ' to ' + acc.customerName + ' (Stock updated)');
+    showToast('Added ' + item.name + ' ₹' + item.price + ' to ' + acc.customerName);
   })
   .catch(function(err) { showToast(err.message); });
 }
@@ -1471,9 +1658,10 @@ function settleRuqKar() {
       .then(function(res) { return res.json(); })
       .then(function(data) {
         if (!data.success) throw new Error(data.error || 'Settle failed');
+        playStrongFireBillSound();
         selectedRuqKarId = null;
         loadRuqKar();
-        showToast('Settled ' + acc.customerName + ' (' + method + ') into Ledger!');
+        showToast('🔥 Settled ' + acc.customerName + ' (' + method + ')!');
       })
       .catch(function(err) { showToast(err.message); });
     }
@@ -1808,6 +1996,17 @@ document.addEventListener('DOMContentLoaded', function() {
   renderCart();
   loadInventory();
 
+  // Lock screen handling
+  if (sessionStorage.getItem('cafe_pos_unlocked') !== '1') {
+    byId('lock-screen').classList.add('open');
+  }
+  byId('lock-form').addEventListener('submit', function(e) {
+    e.preventDefault();
+    unlockAppFlow(byId('lock-password').value);
+  });
+  byId('lock-app-btn').addEventListener('click', lockApp);
+  byId('rain-enter-btn').addEventListener('click', dismissOpeningRain);
+
   ['pos', 'inventory', 'ruq-kar', 'expenses', 'ledger', 'tally'].forEach(function(t) {
     byId('tab-' + t).addEventListener('click', function() { switchTab(t); });
   });
@@ -1935,6 +2134,79 @@ app.get('/', function(req, res) {
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
     body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
 
+    /* PASSWORD GATE */
+    .lock-screen {
+      position: fixed; inset: 0; z-index: 999;
+      background: radial-gradient(circle at 50% 20%, rgba(245, 158, 11, 0.22), #050811 72%);
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .lock-screen.open { display: flex; }
+    .lock-card {
+      width: 100%; max-width: 360px;
+      background: rgba(22, 32, 50, 0.96);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 20px; padding: 26px 22px; text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .lock-badge { display: inline-block; background: rgba(245,158,11,0.16); color: var(--accent); border: 1px solid rgba(245,158,11,0.35); padding: 4px 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.8px; margin-bottom: 12px; }
+    .lock-title { font-size: 1.45rem; font-weight: 900; color: #fff; margin-bottom: 6px; }
+    .lock-sub { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 18px; }
+    .lock-input { text-align: center; font-size: 1.05rem; letter-spacing: 1.5px; padding: 12px; margin-bottom: 10px; }
+    .lock-btn { width: 100%; padding: 13px; border-radius: 11px; border: none; background: linear-gradient(135deg, #f59e0b, #ef4444); color: #000; font-size: 1rem; font-weight: 900; cursor: pointer; }
+    .lock-error { min-height: 20px; color: var(--danger); font-size: 0.84rem; font-weight: 700; margin-top: 8px; }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-6px); }
+      80% { transform: translateX(6px); }
+    }
+    .shake { animation: shake 0.35s ease; }
+
+    /* ₹200 / ₹500 RAINING OPENING */
+    .rain-overlay {
+      position: fixed; inset: 0; z-index: 950;
+      background: radial-gradient(circle at center, rgba(245,158,11,0.22), rgba(5,8,17,0.94));
+      backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .rain-overlay.open { display: flex; }
+    .note-rain-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+    .rain-note {
+      position: absolute; top: -90px;
+      width: 112px; height: 54px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 9px; font-weight: 900; color: #0f172a;
+      border: 2px solid rgba(255,255,255,0.65);
+      box-shadow: 0 12px 24px rgba(0,0,0,0.45);
+      animation: noteFall linear forwards;
+    }
+    .note-500 { background: linear-gradient(135deg, #d8b4fe, #9333ea 65%, #f3e8ff); }
+    .note-200 { background: linear-gradient(135deg, #fde047, #eab308 65%, #fef9c3); }
+    .note-corner { font-size: 0.62rem; opacity: 0.8; align-self: flex-start; }
+    .note-val { font-size: 1.15rem; letter-spacing: -0.5px; }
+    .note-emblem { font-size: 1rem; align-self: flex-end; }
+    @keyframes noteFall {
+      0% { transform: translateY(-90px) rotate(0deg) scale(0.85); opacity: 0; }
+      12% { opacity: 1; }
+      100% { transform: translateY(112vh) rotate(var(--rot, 35deg)) scale(1.08); opacity: 0.95; }
+    }
+    .rain-center-card {
+      position: relative; z-index: 2; text-align: center;
+      background: rgba(11, 17, 32, 0.86);
+      border: 2px solid var(--accent);
+      border-radius: 22px; padding: 26px 28px;
+      box-shadow: 0 0 50px rgba(245, 158, 11, 0.45);
+      animation: popFire 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+    }
+    @keyframes popFire {
+      0% { transform: scale(0.65); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .rain-headline { font-size: 1.65rem; font-weight: 900; color: var(--accent); text-shadow: 0 0 20px rgba(239,68,68,0.75); }
+    .rain-sub { color: #f8fafc; font-size: 0.92rem; margin: 6px 0 16px; font-weight: 600; }
+    .rain-enter-btn { background: var(--success); color: #000; border: none; padding: 11px 24px; border-radius: 10px; font-weight: 900; font-size: 0.95rem; cursor: pointer; }
+
     header {
       background: rgba(22, 32, 50, 0.95);
       backdrop-filter: blur(10px);
@@ -1949,7 +2221,9 @@ app.get('/', function(req, res) {
       top: 0;
       z-index: 50;
     }
+    .header-left { display: flex; align-items: center; gap: 10px; }
     .brand { font-size: 1.1rem; font-weight: 800; color: var(--accent); letter-spacing: 0.3px; }
+    .lock-mini-btn { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; padding: 4px 10px; border-radius: 7px; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
     .tabs { display: flex; gap: 5px; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--border); flex-wrap: wrap; }
     .tab-btn { background: transparent; color: var(--text-muted); border: none; padding: 7px 12px; border-radius: 7px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
     .tab-btn.active { background: var(--accent); color: #000; font-weight: 700; }
@@ -2064,8 +2338,35 @@ app.get('/', function(req, res) {
 </head>
 <body>
 
+  <!-- PASSWORD GATE -->
+  <div class="lock-screen" id="lock-screen">
+    <div class="lock-card" id="lock-card">
+      <div class="lock-badge">PASSWORD PROTECTED</div>
+      <div class="lock-title">🔥 CAFE POS VAULT 🔥</div>
+      <div class="lock-sub">Enter opening password to unleash ₹200 / ₹500 rain</div>
+      <form id="lock-form">
+        <input type="password" id="lock-password" class="lock-input" placeholder="Enter password" autocomplete="current-password" required />
+        <button type="submit" id="lock-submit-btn" class="lock-btn">Unlock &amp; Rain ₹200/₹500</button>
+        <div class="lock-error" id="lock-error"></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- RAINING ₹200 / ₹500 OPENING OVERLAY -->
+  <div class="rain-overlay" id="rain-opening-overlay">
+    <div class="note-rain-layer" id="note-rain-layer"></div>
+    <div class="rain-center-card">
+      <div class="rain-headline">🔥 ₹200 &amp; ₹500 RAIN 🔥</div>
+      <div class="rain-sub">Vault Unlocked • Fire Billing Mode Active</div>
+      <button type="button" id="rain-enter-btn" class="rain-enter-btn">Enter POS</button>
+    </div>
+  </div>
+
   <header>
-    <div class="brand">CAFE POS &amp; LEDGER</div>
+    <div class="header-left">
+      <div class="brand">CAFE POS &amp; LEDGER</div>
+      <button type="button" id="lock-app-btn" class="lock-mini-btn">Lock</button>
+    </div>
     <div class="tabs">
       <button type="button" id="tab-pos" class="tab-btn active">POS Billing</button>
       <button type="button" id="tab-ruq-kar" class="tab-btn">Ruq_Kar (Credit)</button>
