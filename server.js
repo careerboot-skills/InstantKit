@@ -6,6 +6,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/cafe_ledger';
 const OPENING_PASSWORD = process.env.OPENING_PASSWORD || 'Closed121';
+const OPENING_DATE = process.env.OPENING_DATE || '2026-12-10';
 
 const MENU_ITEMS = [
   { id: 'chai-10', name: 'Chai', price: 10 },
@@ -295,11 +296,27 @@ function normalizeRuqKarItems(rawItems) {
   return { items: formatted, totalAmount: totalAmount, totalQty: totalQty };
 }
 
-// --- OPENING AUTH ROUTE ---
+// --- OPENING INFO & AUTH ROUTE ---
+app.get('/api/opening-info', async function(req, res) {
+  try {
+    var ledgerCount = await LedgerEntry.countDocuments({ dateStr: { $gte: OPENING_DATE } });
+    var expenseCount = await ExpenseEntry.countDocuments({ dateStr: { $gte: OPENING_DATE } });
+    var tally = await TallyEntry.findOne({ dateStr: OPENING_DATE }).lean();
+    res.json({
+      openingDate: OPENING_DATE,
+      ledgerSinceOpening: ledgerCount,
+      expensesSinceOpening: expenseCount,
+      openingTally: tally || null
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load opening info' });
+  }
+});
+
 app.post('/api/unlock', function(req, res) {
   var password = String((req.body && req.body.password) || '');
   if (password === OPENING_PASSWORD) {
-    return res.json({ success: true });
+    return res.json({ success: true, openingDate: OPENING_DATE });
   }
   return res.status(401).json({ success: false, error: 'Wrong password' });
 });
@@ -439,11 +456,12 @@ app.get('/api/ledger', async function(req, res) {
   try {
     var filter = {};
     if (req.query.date) filter.dateStr = String(req.query.date);
+    else if (req.query.sinceOpening === '1') filter.dateStr = { $gte: OPENING_DATE };
     var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime).map(function(e) {
       return Object.assign({}, e, { paymentMethod: normalizePaymentMethod(e.paymentMethod) });
     });
-    res.json({ entries: entries });
+    res.json({ entries: entries, openingDate: OPENING_DATE });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch ledger' });
   }
@@ -492,6 +510,7 @@ app.get('/api/expenses', async function(req, res) {
   try {
     var filter = {};
     if (req.query.date) filter.dateStr = String(req.query.date);
+    else if (req.query.sinceOpening === '1') filter.dateStr = { $gte: OPENING_DATE };
     var expenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
     expenses = expenses.map(function(e) {
       return Object.assign({}, e, {
@@ -499,7 +518,7 @@ app.get('/api/expenses', async function(req, res) {
         expenseType: e.expenseType || classifyExpenseType(e.rawName, e.note)
       });
     });
-    res.json({ expenses: expenses });
+    res.json({ expenses: expenses, openingDate: OPENING_DATE });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch expenses' });
   }
@@ -543,6 +562,7 @@ app.get('/api/tally', async function(req, res) {
 
     res.json({
       dateStr: dateStr,
+      openingDate: OPENING_DATE,
       tally: tally || { dateStr: dateStr, openingCash: 0, openingUpi: 0, physicalCashCounted: null, note: '' },
       summary: {
         cashSale: cashSale,
@@ -846,6 +866,7 @@ app.get('/api/ledger/export', async function(req, res) {
     tRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
     tRow.height = 30;
 
+    summarySheet.addRow(['Opening Date', OPENING_DATE, 'Configured baseline']);
     summarySheet.addRow(['Date Filter', req.query.date || 'All Dates', 'Generated IST']);
     summarySheet.addRow(['Total Bills', entries.length, 'Completed transactions']);
     summarySheet.addRow(['Total Items Sold', totalQty, 'Units billed']);
@@ -937,6 +958,7 @@ var inventoryItems = [];
 var audioCtx = null;
 var rainTimer = null;
 var autoDismissTimer = null;
+var soundEnabled = localStorage.getItem('cafe_pos_sound') !== '0';
 
 function byId(id) { return document.getElementById(id); }
 function setText(id, text) { var el = byId(id); if (el) el.textContent = text; }
@@ -960,7 +982,7 @@ function formatISTDateTime(iso) {
   });
 }
 
-// --- STRONG FIRE SOUND ENGINE (WEB AUDIO API) ---
+// --- ACTIVITY-SPECIFIC TOUCH SOUND ENGINE (WEB AUDIO API) ---
 function ensureAudioCtx() {
   var Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return null;
@@ -969,67 +991,174 @@ function ensureAudioCtx() {
   return audioCtx;
 }
 
-function playStrongFireBillSound() {
+function tone(ctx, opts) {
+  var now = ctx.currentTime;
+  var t = now + (opts.delay || 0);
+  var osc = ctx.createOscillator();
+  var gain = ctx.createGain();
+  osc.type = opts.type || 'sine';
+  osc.frequency.setValueAtTime(opts.freq || 440, t);
+  if (opts.endFreq) {
+    if (opts.linear) osc.frequency.linearRampToValueAtTime(opts.endFreq, t + (opts.dur || 0.08));
+    else osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.endFreq), t + (opts.dur || 0.08));
+  }
+  gain.gain.setValueAtTime(opts.vol || 0.14, t);
+  gain.gain.exponentialRampToValueAtTime(0.0008, t + (opts.dur || 0.08));
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(t);
+  osc.stop(t + (opts.dur || 0.09));
+}
+
+function noiseBurst(ctx, opts) {
+  var now = ctx.currentTime;
+  var t = now + (opts.delay || 0);
+  var dur = opts.dur || 0.18;
+  var len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+  var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  var data = buf.getChannelData(0);
+  for (var i = 0; i < len; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, opts.decay || 1.4);
+  }
+  var src = ctx.createBufferSource();
+  src.buffer = buf;
+
+  var filter = ctx.createBiquadFilter();
+  filter.type = opts.filterType || 'bandpass';
+  filter.frequency.setValueAtTime(opts.freq || 900, t);
+  if (opts.endFreq) filter.frequency.exponentialRampToValueAtTime(Math.max(80, opts.endFreq), t + dur);
+  filter.Q.value = opts.q || 1.2;
+
+  var g = ctx.createGain();
+  g.gain.setValueAtTime(opts.vol || 0.25, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+
+  src.connect(filter);
+  filter.connect(g);
+  g.connect(ctx.destination);
+  src.start(t);
+}
+
+function playActivitySound(activity, force) {
+  if (!soundEnabled && !force) return;
   try {
     var ctx = ensureAudioCtx();
     if (!ctx) return;
-    var now = ctx.currentTime;
 
-    // 1. Sub-bass impact boom
-    var sub = ctx.createOscillator();
-    var subGain = ctx.createGain();
-    sub.type = 'triangle';
-    sub.frequency.setValueAtTime(160, now);
-    sub.frequency.exponentialRampToValueAtTime(34, now + 0.42);
-    subGain.gain.setValueAtTime(0.65, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
-    sub.connect(subGain);
-    subGain.connect(ctx.destination);
-    sub.start(now);
-    sub.stop(now + 0.48);
-
-    // 2. Filtered fire roar noise burst
-    var bufferSize = Math.floor(ctx.sampleRate * 0.65);
-    var noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    var data = noiseBuffer.getChannelData(0);
-    for (var i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.35);
+    switch (activity) {
+      case 'tap':
+        // Crisp menu item pop
+        tone(ctx, { type: 'triangle', freq: 540, endFreq: 860, dur: 0.055, vol: 0.18 });
+        break;
+      case 'add':
+        // Rising cart pluck
+        tone(ctx, { type: 'sine', freq: 620, endFreq: 980, dur: 0.07, vol: 0.16 });
+        break;
+      case 'dec':
+        // Soft downward thud
+        tone(ctx, { type: 'triangle', freq: 380, endFreq: 190, dur: 0.08, vol: 0.16 });
+        break;
+      case 'md':
+        // Discount sparkle chime
+        tone(ctx, { type: 'sine', freq: 784, dur: 0.08, vol: 0.14, delay: 0 });
+        tone(ctx, { type: 'sine', freq: 1046, dur: 0.12, vol: 0.14, delay: 0.06 });
+        break;
+      case 'clear':
+        // Sweep down
+        tone(ctx, { type: 'sawtooth', freq: 520, endFreq: 150, dur: 0.16, vol: 0.11 });
+        break;
+      case 'tab':
+        // Subtle UI tick
+        tone(ctx, { type: 'sine', freq: 470, endFreq: 560, dur: 0.04, vol: 0.09 });
+        break;
+      case 'modal':
+        // Soft drawer blip
+        tone(ctx, { type: 'triangle', freq: 340, endFreq: 480, dur: 0.05, vol: 0.1 });
+        break;
+      case 'lock':
+        // Metallic vault latch
+        tone(ctx, { type: 'square', freq: 240, endFreq: 110, dur: 0.11, vol: 0.11 });
+        tone(ctx, { type: 'triangle', freq: 140, endFreq: 75, dur: 0.14, vol: 0.16, delay: 0.07 });
+        break;
+      case 'error':
+        // Wrong password buzz
+        tone(ctx, { type: 'sawtooth', freq: 155, endFreq: 130, dur: 0.14, vol: 0.16, delay: 0 });
+        tone(ctx, { type: 'sawtooth', freq: 130, endFreq: 105, dur: 0.18, vol: 0.16, delay: 0.15 });
+        break;
+      case 'stockAdd':
+        // Box/crate ascending clack
+        tone(ctx, { type: 'triangle', freq: 260, endFreq: 390, dur: 0.07, vol: 0.18, delay: 0 });
+        tone(ctx, { type: 'triangle', freq: 390, endFreq: 585, dur: 0.09, vol: 0.18, delay: 0.075 });
+        break;
+      case 'stockAdjust':
+        tone(ctx, { type: 'square', freq: 420, endFreq: 510, dur: 0.04, vol: 0.08 });
+        break;
+      case 'ruqKarCreate':
+        // Tab open bell
+        tone(ctx, { type: 'sine', freq: 660, dur: 0.12, vol: 0.15, delay: 0 });
+        tone(ctx, { type: 'sine', freq: 880, dur: 0.18, vol: 0.14, delay: 0.08 });
+        break;
+      case 'ruqKarAdd':
+        // Credit ledger flip
+        noiseBurst(ctx, { filterType: 'bandpass', freq: 1600, endFreq: 900, dur: 0.07, vol: 0.16 });
+        tone(ctx, { type: 'triangle', freq: 520, endFreq: 700, dur: 0.07, vol: 0.12, delay: 0.04 });
+        break;
+      case 'expense':
+        // Outgoing coin drop
+        tone(ctx, { type: 'sine', freq: 1250, dur: 0.06, vol: 0.14, delay: 0 });
+        tone(ctx, { type: 'sine', freq: 920, dur: 0.1, vol: 0.13, delay: 0.065 });
+        break;
+      case 'tally':
+        // Drawer balance chime
+        tone(ctx, { type: 'triangle', freq: 523, dur: 0.09, vol: 0.15, delay: 0 });
+        tone(ctx, { type: 'triangle', freq: 659, dur: 0.09, vol: 0.15, delay: 0.08 });
+        tone(ctx, { type: 'triangle', freq: 784, dur: 0.16, vol: 0.16, delay: 0.16 });
+        break;
+      case 'export':
+        // Download arpeggio
+        [587, 740, 880, 1175].forEach(function(f, idx) {
+          tone(ctx, { type: 'sine', freq: f, dur: 0.11, vol: 0.12, delay: idx * 0.06 });
+        });
+        break;
+      case 'delete':
+        // Trash drop
+        tone(ctx, { type: 'sawtooth', freq: 300, endFreq: 95, dur: 0.16, vol: 0.12 });
+        break;
+      case 'fireBill':
+      default:
+        // Strong fire boom + roar + register chime
+        tone(ctx, { type: 'triangle', freq: 160, endFreq: 34, dur: 0.44, vol: 0.55 });
+        noiseBurst(ctx, { filterType: 'bandpass', freq: 680, endFreq: 360, q: 1.4, dur: 0.62, decay: 1.35, vol: 0.72 });
+        [880, 1320, 1760].forEach(function(freq, idx) {
+          tone(ctx, { type: 'sawtooth', freq: freq, endFreq: freq * 1.18, dur: 0.16, vol: 0.13, delay: 0.05 + idx * 0.055 });
+        });
+        break;
     }
-    var noise = ctx.createBufferSource();
-    noise.buffer = noiseBuffer;
-
-    var filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(680, now);
-    filter.frequency.exponentialRampToValueAtTime(2200, now + 0.14);
-    filter.frequency.exponentialRampToValueAtTime(360, now + 0.62);
-    filter.Q.value = 1.4;
-
-    var noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.85, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.64);
-
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(ctx.destination);
-    noise.start(now);
-
-    // 3. Crisp fiery crackle / cash-register chime
-    [880, 1320, 1760].forEach(function(freq, idx) {
-      var osc = ctx.createOscillator();
-      var g = ctx.createGain();
-      var t = now + 0.05 + idx * 0.055;
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, t + 0.12);
-      g.gain.setValueAtTime(0.14, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-      osc.connect(g);
-      g.connect(ctx.destination);
-      osc.start(t);
-      osc.stop(t + 0.18);
-    });
   } catch (e) {}
+}
+
+function playStrongFireBillSound() {
+  playActivitySound('fireBill', false);
+}
+
+function updateSoundToggleBtn() {
+  var btn = byId('sound-toggle-btn');
+  if (!btn) return;
+  btn.textContent = soundEnabled ? 'Sound: ON' : 'Sound: OFF';
+  btn.classList.toggle('muted', !soundEnabled);
+}
+
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  localStorage.setItem('cafe_pos_sound', soundEnabled ? '1' : '0');
+  updateSoundToggleBtn();
+  if (soundEnabled) {
+    ensureAudioCtx();
+    playActivitySound('tally', true);
+    showToast('Touch sounds ON');
+  } else {
+    showToast('Touch sounds OFF');
+  }
 }
 
 // --- ₹200 / ₹500 RAINING NOTES ANIMATION ---
@@ -1078,6 +1207,7 @@ function triggerOpeningRain() {
 }
 
 function dismissOpeningRain() {
+  playActivitySound('tab');
   clearInterval(rainTimer);
   clearTimeout(autoDismissTimer);
   var overlay = byId('rain-opening-overlay');
@@ -1112,6 +1242,7 @@ function unlockAppFlow(password) {
     triggerOpeningRain();
   })
   .catch(function(err) {
+    playActivitySound('error', true);
     errEl.textContent = err.message || 'Invalid password';
     var card = byId('lock-card');
     card.classList.remove('shake');
@@ -1125,6 +1256,7 @@ function unlockAppFlow(password) {
 }
 
 function lockApp() {
+  playActivitySound('lock', true);
   sessionStorage.removeItem('cafe_pos_unlocked');
   dismissOpeningRain();
   byId('lock-password').value = '';
@@ -1179,9 +1311,11 @@ function renderMenuGrid(containerId, onSelect, isPosCart) {
 
     btn.addEventListener('click', function() {
       if (isOutOfStock) {
+        playActivitySound('error');
         showToast(item.name + ' ₹' + item.price + ' is Out of Stock!');
         return;
       }
+      playActivitySound('tap');
       onSelect(item);
     });
 
@@ -1200,6 +1334,7 @@ function addToCart(item) {
   var currentQty = cart[item.id] ? cart[item.id].qty : 0;
 
   if (stock !== null && currentQty + 1 > stock) {
+    playActivitySound('error');
     showToast('Out of stock! Only ' + stock + ' available.');
     return;
   }
@@ -1224,9 +1359,13 @@ function updateQty(id, delta) {
   if (delta > 0) {
     var stock = getAvailableStock(id);
     if (stock !== null && cart[id].qty + delta > stock) {
+      playActivitySound('error');
       showToast('Max stock reached (' + stock + ')');
       return;
     }
+    playActivitySound('add');
+  } else {
+    playActivitySound('dec');
   }
   cart[id].qty += delta;
   if (cart[id].qty <= 0) {
@@ -1240,6 +1379,7 @@ function updateQty(id, delta) {
 }
 
 function clearCart() {
+  playActivitySound('clear');
   cart = {};
   renderCart();
   renderAllMenus();
@@ -1300,6 +1440,7 @@ function renderCart() {
 function openMdModal(id) {
   var item = cart[id];
   if (!item) return;
+  playActivitySound('modal');
   activeMdItemId = id;
   var gross = item.price * item.qty;
   var curMd = Number(item.markdown || 0);
@@ -1314,11 +1455,13 @@ function openMdModal(id) {
 }
 
 function closeMdModal() {
+  playActivitySound('modal');
   activeMdItemId = null;
   byId('md-modal-backdrop').classList.remove('open');
 }
 
 function applyMarkdownValue(val) {
+  playActivitySound(val > 0 ? 'md' : 'dec');
   if (!activeMdItemId || !cart[activeMdItemId]) return closeMdModal();
   var item = cart[activeMdItemId];
   var gross = item.price * item.qty;
@@ -1328,6 +1471,7 @@ function applyMarkdownValue(val) {
 }
 
 function openPaymentModal(config) {
+  playActivitySound('modal');
   pendingPaymentConfirm = config;
   setText('pay-modal-title', config.title || 'Select Payment Mode');
   setText('pay-modal-meta', config.meta || 'Choose Cash or UPI before saving');
@@ -1335,11 +1479,13 @@ function openPaymentModal(config) {
 }
 
 function closePaymentModal() {
+  playActivitySound('modal');
   pendingPaymentConfirm = null;
   byId('pay-modal-backdrop').classList.remove('open');
 }
 
 function handlePaymentChoice(method) {
+  playActivitySound(method === 'UPI' ? 'tab' : 'add');
   var cfg = pendingPaymentConfirm;
   closePaymentModal();
   if (cfg && typeof cfg.onSelect === 'function') cfg.onSelect(method);
@@ -1392,6 +1538,7 @@ function saveToLedger() {
         showToast('🔥 Bill saved (' + method + ')!');
       })
       .catch(function(err) {
+        playActivitySound('error');
         showToast(err.message || 'Error saving bill');
       })
       .finally(function() {
@@ -1463,6 +1610,7 @@ function handleAddInventory(e) {
   var dateStr = byId('inv-date').value || getTodayIST();
 
   if (!product || isNaN(qty) || qty <= 0) {
+    playActivitySound('error');
     showToast('Enter valid stock quantity');
     return;
   }
@@ -1475,12 +1623,13 @@ function handleAddInventory(e) {
   .then(function(res) { return res.json(); })
   .then(function(data) {
     if (!data.success) throw new Error(data.error || 'Failed');
+    playActivitySound('stockAdd');
     byId('inv-qty').value = '';
     byId('inv-note').value = '';
     loadInventory();
     showToast('Stock updated!');
   })
-  .catch(function(err) { showToast(err.message); });
+  .catch(function(err) { playActivitySound('error'); showToast(err.message); });
 }
 
 // --- RUQ_KAR (CREDIT) ---
@@ -1583,18 +1732,20 @@ function handleCreateRuqKar(e) {
   .then(function(res) { return res.json(); })
   .then(function(data) {
     if (!data.success) throw new Error(data.error || 'Failed');
+    playActivitySound('ruqKarCreate');
     byId('rk-customer-name').value = '';
     byId('rk-customer-phone').value = '';
     selectedRuqKarId = data.account._id;
     loadRuqKar();
     showToast('Ruq_Kar opened for ' + customerName);
   })
-  .catch(function(err) { showToast(err.message); });
+  .catch(function(err) { playActivitySound('error'); showToast(err.message); });
 }
 
 function addItemToSelectedRuqKar(item) {
   var acc = getSelectedRuqKar();
   if (!acc) {
+    playActivitySound('error');
     showToast('Select or add a Ruq_Kar customer first!');
     return;
   }
@@ -1613,16 +1764,18 @@ function addItemToSelectedRuqKar(item) {
     });
   })
   .then(function() {
+    playActivitySound('ruqKarAdd');
     loadRuqKar();
     loadInventory();
     showToast('Added ' + item.name + ' ₹' + item.price + ' to ' + acc.customerName);
   })
-  .catch(function(err) { showToast(err.message); });
+  .catch(function(err) { playActivitySound('error'); showToast(err.message); });
 }
 
 function adjustRuqKarItem(idx, delta) {
   var acc = getSelectedRuqKar();
   if (!acc) return;
+  playActivitySound(delta > 0 ? 'add' : 'dec');
 
   fetch('/api/ruq-kar/' + acc._id + '/items/' + idx, {
     method: 'PATCH',
@@ -1639,7 +1792,7 @@ function adjustRuqKarItem(idx, delta) {
     loadRuqKar();
     loadInventory();
   })
-  .catch(function(err) { showToast(err.message); });
+  .catch(function(err) { playActivitySound('error'); showToast(err.message); });
 }
 
 function settleRuqKar() {
@@ -1663,7 +1816,7 @@ function settleRuqKar() {
         loadRuqKar();
         showToast('🔥 Settled ' + acc.customerName + ' (' + method + ')!');
       })
-      .catch(function(err) { showToast(err.message); });
+      .catch(function(err) { playActivitySound('error'); showToast(err.message); });
     }
   });
 }
@@ -1671,8 +1824,10 @@ function settleRuqKar() {
 function dropRuqKar() {
   var acc = getSelectedRuqKar();
   if (!acc) return;
+  playActivitySound('modal');
   if (!confirm('Cancel ' + acc.customerName + ' Ruq_Kar tab and restore items back to stock?')) return;
 
+  playActivitySound('delete');
   fetch('/api/ruq-kar/' + acc._id, { method: 'DELETE' })
     .then(function() {
       selectedRuqKarId = null;
@@ -1737,6 +1892,7 @@ function handleAddExpense(e) {
   var dateStr = byId('exp-date').value || getTodayIST();
 
   if (!rawName || isNaN(amount) || amount <= 0) {
+    playActivitySound('error');
     showToast('Enter valid expense name and amount');
     return;
   }
@@ -1755,13 +1911,14 @@ function handleAddExpense(e) {
   .then(function(res) { return res.json(); })
   .then(function(data) {
     if (!data.success) throw new Error(data.error || 'Failed');
+    playActivitySound('expense');
     byId('exp-name').value = '';
     byId('exp-amount').value = '';
     byId('exp-note').value = '';
     loadExpenses();
     showToast('Expense saved (' + paymentMethod + ')!');
   })
-  .catch(function(err) { showToast(err.message); });
+  .catch(function(err) { playActivitySound('error'); showToast(err.message); });
 }
 
 // --- LEDGER ---
@@ -1833,6 +1990,7 @@ function loadLedger() {
 }
 
 function exportExcel() {
+  playActivitySound('export');
   var btn = byId('export-excel-btn');
   btn.disabled = true;
   btn.textContent = 'Exporting...';
@@ -1926,12 +2084,14 @@ function saveTally(e) {
   })
   .then(function(res) { return res.json(); })
   .then(function() {
+    playActivitySound('tally');
     loadTally();
     showToast('Daily Tally & Opening Balance saved!');
   });
 }
 
 function resetNewDayOB() {
+  playActivitySound('modal');
   var dateStr = byId('tally-date').value || getTodayIST();
   var newObCash = prompt('Enter New Day Opening Cash Balance (₹):', '0');
   if (newObCash === null) return;
@@ -1954,6 +2114,7 @@ function resetNewDayOB() {
     })
   })
   .then(function() {
+    playActivitySound('tally');
     loadTally();
     showToast('Day reset with Opening Balance ₹' + obVal);
   });
@@ -1961,6 +2122,7 @@ function resetNewDayOB() {
 
 // --- NAVIGATION & EVENTS ---
 function switchTab(tab) {
+  playActivitySound('tab');
   ['pos', 'inventory', 'ruq-kar', 'expenses', 'ledger', 'tally'].forEach(function(t) {
     var btn = byId('tab-' + t);
     var view = byId(t + '-view');
@@ -1983,6 +2145,17 @@ function showToast(msg) {
   setTimeout(function() { t.classList.remove('show'); }, 2400);
 }
 
+function loadOpeningInfo() {
+  fetch('/api/opening-info')
+    .then(function(res) { return res.json(); })
+    .then(function(info) {
+      if (info && info.openingDate) {
+        setText('opening-badge', 'Opened: ' + info.openingDate);
+      }
+    })
+    .catch(function() {});
+}
+
 document.addEventListener('DOMContentLoaded', function() {
   var today = getTodayIST();
   byId('inv-date').value = today;
@@ -1991,6 +2164,8 @@ document.addEventListener('DOMContentLoaded', function() {
   byId('filter-date').value = today;
   byId('tally-date').value = today;
 
+  updateSoundToggleBtn();
+  loadOpeningInfo();
   populateInventorySelect();
   renderAllMenus();
   renderCart();
@@ -2005,7 +2180,13 @@ document.addEventListener('DOMContentLoaded', function() {
     unlockAppFlow(byId('lock-password').value);
   });
   byId('lock-app-btn').addEventListener('click', lockApp);
+  byId('sound-toggle-btn').addEventListener('click', toggleSound);
   byId('rain-enter-btn').addEventListener('click', dismissOpeningRain);
+
+  // Sound on selects/inputs focus & change
+  document.querySelectorAll('select').forEach(function(sel) {
+    sel.addEventListener('change', function() { playActivitySound('tab'); });
+  });
 
   ['pos', 'inventory', 'ruq-kar', 'expenses', 'ledger', 'tally'].forEach(function(t) {
     byId('tab-' + t).addEventListener('click', function() { switchTab(t); });
@@ -2039,6 +2220,7 @@ document.addEventListener('DOMContentLoaded', function() {
       var id = adj.getAttribute('data-inv-id');
       var cur = Number(adj.getAttribute('data-cur') || 0);
       var delta = Number(adj.getAttribute('data-inv-adj'));
+      playActivitySound('stockAdjust');
       fetch('/api/inventory/' + id, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -2047,8 +2229,12 @@ document.addEventListener('DOMContentLoaded', function() {
       return;
     }
     var del = e.target.closest('[data-inv-del]');
-    if (del && confirm('Remove item from stock tracking?')) {
-      fetch('/api/inventory/' + del.getAttribute('data-inv-del'), { method: 'DELETE' }).then(loadInventory);
+    if (del) {
+      playActivitySound('modal');
+      if (confirm('Remove item from stock tracking?')) {
+        playActivitySound('delete');
+        fetch('/api/inventory/' + del.getAttribute('data-inv-del'), { method: 'DELETE' }).then(loadInventory);
+      }
     }
   });
 
@@ -2056,6 +2242,7 @@ document.addEventListener('DOMContentLoaded', function() {
   byId('rk-customer-chips').addEventListener('click', function(e) {
     var chip = e.target.closest('.rk-chip');
     if (chip) {
+      playActivitySound('tab');
       selectedRuqKarId = chip.getAttribute('data-rk-id');
       renderRuqKarUI();
     }
@@ -2070,19 +2257,24 @@ document.addEventListener('DOMContentLoaded', function() {
   byId('rk-delete-acc-btn').addEventListener('click', dropRuqKar);
 
   byId('expense-form').addEventListener('submit', handleAddExpense);
-  byId('exp-filter-date').addEventListener('change', loadExpenses);
-  byId('exp-all-btn').addEventListener('click', function() { byId('exp-filter-date').value = ''; loadExpenses(); });
+  byId('exp-filter-date').addEventListener('change', function() { playActivitySound('tab'); loadExpenses(); });
+  byId('exp-all-btn').addEventListener('click', function() { playActivitySound('tab'); byId('exp-filter-date').value = ''; loadExpenses(); });
   byId('expense-body').addEventListener('click', function(e) {
     var del = e.target.closest('[data-exp-del]');
-    if (del && confirm('Delete this expense?')) {
-      fetch('/api/expenses/' + del.getAttribute('data-exp-del'), { method: 'DELETE' }).then(loadExpenses);
+    if (del) {
+      playActivitySound('modal');
+      if (confirm('Delete this expense?')) {
+        playActivitySound('delete');
+        fetch('/api/expenses/' + del.getAttribute('data-exp-del'), { method: 'DELETE' }).then(loadExpenses);
+      }
     }
   });
 
-  byId('filter-date').addEventListener('change', loadLedger);
-  byId('filter-from-time').addEventListener('change', loadLedger);
-  byId('filter-to-time').addEventListener('change', loadLedger);
+  byId('filter-date').addEventListener('change', function() { playActivitySound('tab'); loadLedger(); });
+  byId('filter-from-time').addEventListener('change', function() { playActivitySound('tab'); loadLedger(); });
+  byId('filter-to-time').addEventListener('change', function() { playActivitySound('tab'); loadLedger(); });
   byId('reset-date-btn').addEventListener('click', function() {
+    playActivitySound('tab');
     byId('filter-date').value = '';
     byId('filter-from-time').value = '';
     byId('filter-to-time').value = '';
@@ -2091,12 +2283,16 @@ document.addEventListener('DOMContentLoaded', function() {
   byId('export-excel-btn').addEventListener('click', exportExcel);
   byId('ledger-body').addEventListener('click', function(e) {
     var del = e.target.closest('[data-ledger-del]');
-    if (del && confirm('Delete this bill from ledger?')) {
-      fetch('/api/ledger/' + del.getAttribute('data-ledger-del'), { method: 'DELETE' }).then(loadLedger);
+    if (del) {
+      playActivitySound('modal');
+      if (confirm('Delete this bill from ledger?')) {
+        playActivitySound('delete');
+        fetch('/api/ledger/' + del.getAttribute('data-ledger-del'), { method: 'DELETE' }).then(loadLedger);
+      }
     }
   });
 
-  byId('tally-date').addEventListener('change', loadTally);
+  byId('tally-date').addEventListener('change', function() { playActivitySound('tab'); loadTally(); });
   ['tally-ob-cash', 'tally-ob-upi', 'tally-physical-cash'].forEach(function(id) {
     byId(id).addEventListener('input', recalcTallyView);
   });
@@ -2221,8 +2417,11 @@ app.get('/', function(req, res) {
       top: 0;
       z-index: 50;
     }
-    .header-left { display: flex; align-items: center; gap: 10px; }
-    .brand { font-size: 1.1rem; font-weight: 800; color: var(--accent); letter-spacing: 0.3px; }
+    .header-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .brand { font-size: 1.05rem; font-weight: 800; color: var(--accent); letter-spacing: 0.3px; }
+    .opening-pill { background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.35); color: var(--accent); padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .sound-btn { background: rgba(16,185,129,0.16); border: 1px solid rgba(16,185,129,0.45); color: #6ee7b7; padding: 4px 10px; border-radius: 7px; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
+    .sound-btn.muted { background: rgba(148,163,184,0.16); border-color: rgba(148,163,184,0.35); color: #cbd5e1; }
     .lock-mini-btn { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; padding: 4px 10px; border-radius: 7px; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
     .tabs { display: flex; gap: 5px; background: var(--bg); padding: 4px; border-radius: 10px; border: 1px solid var(--border); flex-wrap: wrap; }
     .tab-btn { background: transparent; color: var(--text-muted); border: none; padding: 7px 12px; border-radius: 7px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
@@ -2343,7 +2542,7 @@ app.get('/', function(req, res) {
     <div class="lock-card" id="lock-card">
       <div class="lock-badge">PASSWORD PROTECTED</div>
       <div class="lock-title">🔥 CAFE POS VAULT 🔥</div>
-      <div class="lock-sub">Enter opening password to unleash ₹200 / ₹500 rain</div>
+      <div class="lock-sub">Opening: ${OPENING_DATE} • Enter password for ₹200 / ₹500 rain</div>
       <form id="lock-form">
         <input type="password" id="lock-password" class="lock-input" placeholder="Enter password" autocomplete="current-password" required />
         <button type="submit" id="lock-submit-btn" class="lock-btn">Unlock &amp; Rain ₹200/₹500</button>
@@ -2365,6 +2564,8 @@ app.get('/', function(req, res) {
   <header>
     <div class="header-left">
       <div class="brand">CAFE POS &amp; LEDGER</div>
+      <span class="opening-pill" id="opening-badge">Opened: ${OPENING_DATE}</span>
+      <button type="button" id="sound-toggle-btn" class="sound-btn">Sound: ON</button>
       <button type="button" id="lock-app-btn" class="lock-mini-btn">Lock</button>
     </div>
     <div class="tabs">
