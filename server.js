@@ -7,6 +7,7 @@ const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/cafe_ledger';
 const OPENING_PASSWORD = process.env.OPENING_PASSWORD || 'Closed121';
 const OPENING_DATE = process.env.OPENING_DATE || '2026-12-10';
+const CAFE_BRAND = 'Bangla The Laung Elaichi Cafe';
 
 const MENU_ITEMS = [
   { id: 'chai-10', name: 'Chai', price: 10 },
@@ -299,13 +300,16 @@ function normalizeRuqKarItems(rawItems) {
 // --- OPENING INFO & AUTH ROUTE ---
 app.get('/api/opening-info', async function(req, res) {
   try {
-    var ledgerCount = await LedgerEntry.countDocuments({ dateStr: { $gte: OPENING_DATE } });
-    var expenseCount = await ExpenseEntry.countDocuments({ dateStr: { $gte: OPENING_DATE } });
+    var ledgerTotal = await LedgerEntry.countDocuments({});
+    var expenseTotal = await ExpenseEntry.countDocuments({});
+    var ruqKarOpen = await RuqKarAccount.countDocuments({ status: 'OPEN' });
     var tally = await TallyEntry.findOne({ dateStr: OPENING_DATE }).lean();
     res.json({
+      brandName: CAFE_BRAND,
       openingDate: OPENING_DATE,
-      ledgerSinceOpening: ledgerCount,
-      expensesSinceOpening: expenseCount,
+      ledgerTotal: ledgerTotal,
+      expenseTotal: expenseTotal,
+      ruqKarOpen: ruqKarOpen,
       openingTally: tally || null
     });
   } catch (err) {
@@ -316,7 +320,7 @@ app.get('/api/opening-info', async function(req, res) {
 app.post('/api/unlock', function(req, res) {
   var password = String((req.body && req.body.password) || '');
   if (password === OPENING_PASSWORD) {
-    return res.json({ success: true, openingDate: OPENING_DATE });
+    return res.json({ success: true, openingDate: OPENING_DATE, brandName: CAFE_BRAND });
   }
   return res.status(401).json({ success: false, error: 'Wrong password' });
 });
@@ -456,8 +460,7 @@ app.get('/api/ledger', async function(req, res) {
   try {
     var filter = {};
     if (req.query.date) filter.dateStr = String(req.query.date);
-    else if (req.query.sinceOpening === '1') filter.dateStr = { $gte: OPENING_DATE };
-    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
+    var entries = await LedgerEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
     entries = filterByTimePeriod(entries, req.query.fromTime, req.query.toTime).map(function(e) {
       return Object.assign({}, e, { paymentMethod: normalizePaymentMethod(e.paymentMethod) });
     });
@@ -510,8 +513,7 @@ app.get('/api/expenses', async function(req, res) {
   try {
     var filter = {};
     if (req.query.date) filter.dateStr = String(req.query.date);
-    else if (req.query.sinceOpening === '1') filter.dateStr = { $gte: OPENING_DATE };
-    var expenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(1000).lean();
+    var expenses = await ExpenseEntry.find(filter).sort({ createdAt: -1 }).limit(2000).lean();
     expenses = expenses.map(function(e) {
       return Object.assign({}, e, {
         paymentMethod: normalizePaymentMethod(e.paymentMethod),
@@ -617,7 +619,9 @@ app.post('/api/tally', async function(req, res) {
 app.get('/api/ruq-kar', async function(req, res) {
   try {
     var filter = {};
-    if (req.query.status) filter.status = String(req.query.status).toUpperCase();
+    if (req.query.status && String(req.query.status).toUpperCase() !== 'ALL') {
+      filter.status = String(req.query.status).toUpperCase();
+    }
     var accounts = await RuqKarAccount.find(filter).sort({ updatedAt: -1 }).limit(500).lean();
     res.json({ accounts: accounts });
   } catch (err) {
@@ -859,7 +863,7 @@ app.get('/api/ledger/export', async function(req, res) {
     var summarySheet = workbook.addWorksheet('Summary & Tally');
     summarySheet.columns = [{ width: 32 }, { width: 22 }, { width: 34 }];
 
-    var tRow = summarySheet.addRow(['DAILY SALES, EXPENSE & TALLY REPORT']);
+    var tRow = summarySheet.addRow([CAFE_BRAND.toUpperCase() + ' - REPORT']);
     summarySheet.mergeCells('A1:C1');
     tRow.getCell(1).font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
     tRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
@@ -937,7 +941,7 @@ app.get('/api/ledger/export', async function(req, res) {
       });
     });
 
-    var fileName = 'Cafe_Ledger_' + (req.query.date || 'All') + '.xlsx';
+    var fileName = 'Bangla_Cafe_Ledger_' + (req.query.date || 'All') + '.xlsx';
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="' + fileName + '"');
     await workbook.xlsx.write(res);
@@ -956,7 +960,7 @@ var ruqKarAccounts = [];
 var selectedRuqKarId = null;
 var inventoryItems = [];
 var audioCtx = null;
-var rainTimer = null;
+var openingTimer = null;
 var autoDismissTimer = null;
 var soundEnabled = localStorage.getItem('cafe_pos_sound') !== '0';
 
@@ -1047,46 +1051,36 @@ function playActivitySound(activity, force) {
 
     switch (activity) {
       case 'tap':
-        // Crisp menu item pop
         tone(ctx, { type: 'triangle', freq: 540, endFreq: 860, dur: 0.055, vol: 0.18 });
         break;
       case 'add':
-        // Rising cart pluck
         tone(ctx, { type: 'sine', freq: 620, endFreq: 980, dur: 0.07, vol: 0.16 });
         break;
       case 'dec':
-        // Soft downward thud
         tone(ctx, { type: 'triangle', freq: 380, endFreq: 190, dur: 0.08, vol: 0.16 });
         break;
       case 'md':
-        // Discount sparkle chime
         tone(ctx, { type: 'sine', freq: 784, dur: 0.08, vol: 0.14, delay: 0 });
         tone(ctx, { type: 'sine', freq: 1046, dur: 0.12, vol: 0.14, delay: 0.06 });
         break;
       case 'clear':
-        // Sweep down
         tone(ctx, { type: 'sawtooth', freq: 520, endFreq: 150, dur: 0.16, vol: 0.11 });
         break;
       case 'tab':
-        // Subtle UI tick
         tone(ctx, { type: 'sine', freq: 470, endFreq: 560, dur: 0.04, vol: 0.09 });
         break;
       case 'modal':
-        // Soft drawer blip
         tone(ctx, { type: 'triangle', freq: 340, endFreq: 480, dur: 0.05, vol: 0.1 });
         break;
       case 'lock':
-        // Metallic vault latch
         tone(ctx, { type: 'square', freq: 240, endFreq: 110, dur: 0.11, vol: 0.11 });
         tone(ctx, { type: 'triangle', freq: 140, endFreq: 75, dur: 0.14, vol: 0.16, delay: 0.07 });
         break;
       case 'error':
-        // Wrong password buzz
         tone(ctx, { type: 'sawtooth', freq: 155, endFreq: 130, dur: 0.14, vol: 0.16, delay: 0 });
         tone(ctx, { type: 'sawtooth', freq: 130, endFreq: 105, dur: 0.18, vol: 0.16, delay: 0.15 });
         break;
       case 'stockAdd':
-        // Box/crate ascending clack
         tone(ctx, { type: 'triangle', freq: 260, endFreq: 390, dur: 0.07, vol: 0.18, delay: 0 });
         tone(ctx, { type: 'triangle', freq: 390, endFreq: 585, dur: 0.09, vol: 0.18, delay: 0.075 });
         break;
@@ -1094,39 +1088,39 @@ function playActivitySound(activity, force) {
         tone(ctx, { type: 'square', freq: 420, endFreq: 510, dur: 0.04, vol: 0.08 });
         break;
       case 'ruqKarCreate':
-        // Tab open bell
         tone(ctx, { type: 'sine', freq: 660, dur: 0.12, vol: 0.15, delay: 0 });
         tone(ctx, { type: 'sine', freq: 880, dur: 0.18, vol: 0.14, delay: 0.08 });
         break;
       case 'ruqKarAdd':
-        // Credit ledger flip
         noiseBurst(ctx, { filterType: 'bandpass', freq: 1600, endFreq: 900, dur: 0.07, vol: 0.16 });
         tone(ctx, { type: 'triangle', freq: 520, endFreq: 700, dur: 0.07, vol: 0.12, delay: 0.04 });
         break;
       case 'expense':
-        // Outgoing coin drop
         tone(ctx, { type: 'sine', freq: 1250, dur: 0.06, vol: 0.14, delay: 0 });
         tone(ctx, { type: 'sine', freq: 920, dur: 0.1, vol: 0.13, delay: 0.065 });
         break;
       case 'tally':
-        // Drawer balance chime
         tone(ctx, { type: 'triangle', freq: 523, dur: 0.09, vol: 0.15, delay: 0 });
         tone(ctx, { type: 'triangle', freq: 659, dur: 0.09, vol: 0.15, delay: 0.08 });
         tone(ctx, { type: 'triangle', freq: 784, dur: 0.16, vol: 0.16, delay: 0.16 });
         break;
       case 'export':
-        // Download arpeggio
         [587, 740, 880, 1175].forEach(function(f, idx) {
           tone(ctx, { type: 'sine', freq: f, dur: 0.11, vol: 0.12, delay: idx * 0.06 });
         });
         break;
       case 'delete':
-        // Trash drop
         tone(ctx, { type: 'sawtooth', freq: 300, endFreq: 95, dur: 0.16, vol: 0.12 });
+        break;
+      case 'brandIntro':
+        // Warm cafe chime + subtle fire whoosh on zoom-out reveal
+        tone(ctx, { type: 'sine', freq: 523.25, dur: 0.22, vol: 0.16, delay: 0 });
+        tone(ctx, { type: 'sine', freq: 659.25, dur: 0.25, vol: 0.16, delay: 0.12 });
+        tone(ctx, { type: 'sine', freq: 783.99, dur: 0.35, vol: 0.17, delay: 0.24 });
+        noiseBurst(ctx, { filterType: 'bandpass', freq: 480, endFreq: 1100, q: 1.5, dur: 0.45, decay: 1.4, vol: 0.22, delay: 0.1 });
         break;
       case 'fireBill':
       default:
-        // Strong fire boom + roar + register chime
         tone(ctx, { type: 'triangle', freq: 160, endFreq: 34, dur: 0.44, vol: 0.55 });
         noiseBurst(ctx, { filterType: 'bandpass', freq: 680, endFreq: 360, q: 1.4, dur: 0.62, decay: 1.35, vol: 0.72 });
         [880, 1320, 1760].forEach(function(freq, idx) {
@@ -1161,59 +1155,38 @@ function toggleSound() {
   }
 }
 
-// --- ₹200 / ₹500 RAINING NOTES ANIMATION ---
-function spawnNoteBurst(count) {
-  var layer = byId('note-rain-layer');
-  if (!layer) return;
-  var denoms = [
-    { label: '₹500', cls: 'note-500' },
-    { label: '₹200', cls: 'note-200' }
-  ];
-  for (var i = 0; i < count; i++) {
-    var pick = denoms[i % 2];
-    var note = document.createElement('div');
-    note.className = 'rain-note ' + pick.cls;
-    note.style.left = (Math.random() * 96) + '%';
-    note.style.animationDuration = (1.5 + Math.random() * 1.8) + 's';
-    note.style.animationDelay = (Math.random() * 0.45) + 's';
-    note.style.setProperty('--rot', ((Math.random() * 80) - 40) + 'deg');
-    note.innerHTML =
-      '<span class="note-corner">RBI</span>' +
-      '<span class="note-val">' + pick.label + '</span>' +
-      '<span class="note-emblem">🔥</span>';
-    layer.appendChild(note);
-    setTimeout((function(el) {
-      return function() { if (el && el.parentNode) el.parentNode.removeChild(el); };
-    })(note), 3600);
-  }
-}
+// --- BANGLA THE LAUNG ELAICHI CAFE ZOOM-OUT OPENING ---
+function triggerOpeningBrandIntro() {
+  var overlay = byId('brand-opening-overlay');
+  var card = byId('brand-zoom-card');
+  if (!overlay || !card) return;
 
-function triggerOpeningRain() {
-  var overlay = byId('rain-opening-overlay');
-  if (!overlay) return;
   overlay.classList.add('open');
-  playStrongFireBillSound();
-  spawnNoteBurst(34);
+  card.classList.remove('zoom-out-run');
+  void card.offsetWidth;
+  card.classList.add('zoom-out-run');
+  playActivitySound('brandIntro', false);
 
-  clearInterval(rainTimer);
-  rainTimer = setInterval(function() {
-    spawnNoteBurst(16);
-  }, 650);
-
+  clearTimeout(openingTimer);
   clearTimeout(autoDismissTimer);
+
+  openingTimer = setTimeout(function() {
+    card.classList.add('zoom-out-exit');
+  }, 2400);
+
   autoDismissTimer = setTimeout(function() {
-    dismissOpeningRain();
-  }, 3800);
+    dismissOpeningBrandIntro();
+  }, 3100);
 }
 
-function dismissOpeningRain() {
+function dismissOpeningBrandIntro() {
   playActivitySound('tab');
-  clearInterval(rainTimer);
+  clearTimeout(openingTimer);
   clearTimeout(autoDismissTimer);
-  var overlay = byId('rain-opening-overlay');
+  var overlay = byId('brand-opening-overlay');
+  var card = byId('brand-zoom-card');
+  if (card) card.classList.remove('zoom-out-run', 'zoom-out-exit');
   if (overlay) overlay.classList.remove('open');
-  var layer = byId('note-rain-layer');
-  if (layer) layer.innerHTML = '';
 }
 
 function unlockAppFlow(password) {
@@ -1239,7 +1212,7 @@ function unlockAppFlow(password) {
   .then(function() {
     sessionStorage.setItem('cafe_pos_unlocked', '1');
     byId('lock-screen').classList.remove('open');
-    triggerOpeningRain();
+    triggerOpeningBrandIntro();
   })
   .catch(function(err) {
     playActivitySound('error', true);
@@ -1251,14 +1224,14 @@ function unlockAppFlow(password) {
   })
   .finally(function() {
     btn.disabled = false;
-    btn.textContent = 'Unlock & Rain ₹200/₹500';
+    btn.textContent = 'Unlock Cafe';
   });
 }
 
 function lockApp() {
   playActivitySound('lock', true);
   sessionStorage.removeItem('cafe_pos_unlocked');
-  dismissOpeningRain();
+  dismissOpeningBrandIntro();
   byId('lock-password').value = '';
   byId('lock-error').textContent = '';
   byId('lock-screen').classList.add('open');
@@ -1535,7 +1508,7 @@ function saveToLedger() {
         playStrongFireBillSound();
         clearCart();
         loadInventory();
-        showToast('🔥 Bill saved (' + method + ')!');
+        showToast('Bill saved (' + method + ')!');
       })
       .catch(function(err) {
         playActivitySound('error');
@@ -1634,7 +1607,8 @@ function handleAddInventory(e) {
 
 // --- RUQ_KAR (CREDIT) ---
 function loadRuqKar() {
-  fetch('/api/ruq-kar?status=OPEN')
+  var statusFilter = (byId('rk-status-filter') && byId('rk-status-filter').value) || 'OPEN';
+  fetch('/api/ruq-kar?status=' + encodeURIComponent(statusFilter))
     .then(function(res) { return res.json(); })
     .then(function(data) {
       ruqKarAccounts = data.accounts || [];
@@ -1652,21 +1626,23 @@ function getSelectedRuqKar() {
 }
 
 function renderRuqKarUI() {
-  var totalDue = ruqKarAccounts.reduce(function(s, a) { return s + Number(a.totalAmount || 0); }, 0);
-  var totalUnits = ruqKarAccounts.reduce(function(s, a) { return s + Number(a.totalQty || 0); }, 0);
+  var openAccounts = ruqKarAccounts.filter(function(a) { return a.status === 'OPEN'; });
+  var totalDue = openAccounts.reduce(function(s, a) { return s + Number(a.totalAmount || 0); }, 0);
+  var totalUnits = openAccounts.reduce(function(s, a) { return s + Number(a.totalQty || 0); }, 0);
 
-  setText('rk-stat-customers', String(ruqKarAccounts.length));
+  setText('rk-stat-customers', String(openAccounts.length));
   setText('rk-stat-qty', String(totalUnits));
   setText('rk-stat-due', '₹' + totalDue);
 
   var chipsEl = byId('rk-customer-chips');
   if (ruqKarAccounts.length === 0) {
-    chipsEl.innerHTML = '<div class="cart-empty" style="padding:8px 0;">No active Ruq_Kar tabs. Create a customer tab above.</div>';
+    chipsEl.innerHTML = '<div class="cart-empty" style="padding:8px 0;">No Ruq_Kar tabs in this view.</div>';
   } else {
     chipsEl.innerHTML = ruqKarAccounts.map(function(acc) {
       var active = String(acc._id) === String(selectedRuqKarId);
+      var tag = acc.status === 'SETTLED' ? ' (Settled)' : '';
       return '<button type="button" class="rk-chip ' + (active ? 'selected' : '') + '" data-rk-id="' + acc._id + '">' +
-        '<span>' + acc.customerName + '</span>' +
+        '<span>' + acc.customerName + tag + '</span>' +
         '<span class="rk-chip-amt">₹' + Number(acc.totalAmount || 0) + '</span>' +
       '</button>';
     }).join('');
@@ -1687,7 +1663,7 @@ function renderRuqKarUI() {
     return;
   }
 
-  setText('rk-active-title', activeAcc.customerName + (activeAcc.phone ? ' (' + activeAcc.phone + ')' : ''));
+  setText('rk-active-title', activeAcc.customerName + (activeAcc.phone ? ' (' + activeAcc.phone + ')' : '') + (activeAcc.status === 'SETTLED' ? ' • SETTLED' : ''));
   dropBtn.disabled = false;
 
   if (!activeAcc.items || activeAcc.items.length === 0) {
@@ -1715,7 +1691,7 @@ function renderRuqKarUI() {
 
   setText('rk-active-qty', String(activeAcc.totalQty || 0));
   setText('rk-active-total', String(activeAcc.totalAmount || 0));
-  settleBtn.disabled = Number(activeAcc.totalQty || 0) <= 0;
+  settleBtn.disabled = activeAcc.status === 'SETTLED' || Number(activeAcc.totalQty || 0) <= 0;
 }
 
 function handleCreateRuqKar(e) {
@@ -1736,6 +1712,7 @@ function handleCreateRuqKar(e) {
     byId('rk-customer-name').value = '';
     byId('rk-customer-phone').value = '';
     selectedRuqKarId = data.account._id;
+    byId('rk-status-filter').value = 'OPEN';
     loadRuqKar();
     showToast('Ruq_Kar opened for ' + customerName);
   })
@@ -1744,9 +1721,9 @@ function handleCreateRuqKar(e) {
 
 function addItemToSelectedRuqKar(item) {
   var acc = getSelectedRuqKar();
-  if (!acc) {
+  if (!acc || acc.status === 'SETTLED') {
     playActivitySound('error');
-    showToast('Select or add a Ruq_Kar customer first!');
+    showToast('Select or add an OPEN Ruq_Kar customer first!');
     return;
   }
 
@@ -1814,7 +1791,7 @@ function settleRuqKar() {
         playStrongFireBillSound();
         selectedRuqKarId = null;
         loadRuqKar();
-        showToast('🔥 Settled ' + acc.customerName + ' (' + method + ')!');
+        showToast('Settled ' + acc.customerName + ' (' + method + ')!');
       })
       .catch(function(err) { playActivitySound('error'); showToast(err.message); });
     }
@@ -1825,7 +1802,7 @@ function dropRuqKar() {
   var acc = getSelectedRuqKar();
   if (!acc) return;
   playActivitySound('modal');
-  if (!confirm('Cancel ' + acc.customerName + ' Ruq_Kar tab and restore items back to stock?')) return;
+  if (!confirm('Delete ' + acc.customerName + ' Ruq_Kar tab?')) return;
 
   playActivitySound('delete');
   fetch('/api/ruq-kar/' + acc._id, { method: 'DELETE' })
@@ -1833,7 +1810,7 @@ function dropRuqKar() {
       selectedRuqKarId = null;
       loadRuqKar();
       loadInventory();
-      showToast('Ruq_Kar cancelled & stock restored');
+      showToast('Ruq_Kar removed');
     });
 }
 
@@ -1861,7 +1838,7 @@ function loadExpenses() {
 
       var tbody = byId('expense-body');
       if (list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:20px;">No expenses recorded for this date.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#94a3b8;padding:20px;">No expenses recorded for this selection.</td></tr>';
         return;
       }
 
@@ -2000,7 +1977,7 @@ function exportExcel() {
       var url = window.URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'Cafe_Ledger_' + (byId('filter-date').value || 'All') + '.xlsx';
+      a.download = 'Bangla_Cafe_Ledger_' + (byId('filter-date').value || 'All') + '.xlsx';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2152,6 +2129,9 @@ function loadOpeningInfo() {
       if (info && info.openingDate) {
         setText('opening-badge', 'Opened: ' + info.openingDate);
       }
+      if (info && typeof info.ledgerTotal === 'number') {
+        setText('db-count-badge', 'DB: ' + info.ledgerTotal + ' bills · ' + info.expenseTotal + ' exp · ' + info.ruqKarOpen + ' open credit');
+      }
     })
     .catch(function() {});
 }
@@ -2160,9 +2140,10 @@ document.addEventListener('DOMContentLoaded', function() {
   var today = getTodayIST();
   byId('inv-date').value = today;
   byId('exp-date').value = today;
-  byId('exp-filter-date').value = today;
-  byId('filter-date').value = today;
-  byId('tally-date').value = today;
+  // Default Ledger & Expenses to ALL dates so recorded data from 10 Dec 2026 shows immediately
+  byId('exp-filter-date').value = '';
+  byId('filter-date').value = '';
+  byId('tally-date').value = '2026-12-10';
 
   updateSoundToggleBtn();
   loadOpeningInfo();
@@ -2171,7 +2152,6 @@ document.addEventListener('DOMContentLoaded', function() {
   renderCart();
   loadInventory();
 
-  // Lock screen handling
   if (sessionStorage.getItem('cafe_pos_unlocked') !== '1') {
     byId('lock-screen').classList.add('open');
   }
@@ -2181,9 +2161,8 @@ document.addEventListener('DOMContentLoaded', function() {
   });
   byId('lock-app-btn').addEventListener('click', lockApp);
   byId('sound-toggle-btn').addEventListener('click', toggleSound);
-  byId('rain-enter-btn').addEventListener('click', dismissOpeningRain);
+  byId('brand-enter-btn').addEventListener('click', dismissOpeningBrandIntro);
 
-  // Sound on selects/inputs focus & change
   document.querySelectorAll('select').forEach(function(sel) {
     sel.addEventListener('change', function() { playActivitySound('tab'); });
   });
@@ -2239,6 +2218,10 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   byId('rk-create-form').addEventListener('submit', handleCreateRuqKar);
+  byId('rk-status-filter').addEventListener('change', function() {
+    selectedRuqKarId = null;
+    loadRuqKar();
+  });
   byId('rk-customer-chips').addEventListener('click', function(e) {
     var chip = e.target.closest('.rk-chip');
     if (chip) {
@@ -2258,6 +2241,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   byId('expense-form').addEventListener('submit', handleAddExpense);
   byId('exp-filter-date').addEventListener('change', function() { playActivitySound('tab'); loadExpenses(); });
+  byId('exp-10dec-btn').addEventListener('click', function() { playActivitySound('tab'); byId('exp-filter-date').value = '2026-12-10'; loadExpenses(); });
   byId('exp-all-btn').addEventListener('click', function() { playActivitySound('tab'); byId('exp-filter-date').value = ''; loadExpenses(); });
   byId('expense-body').addEventListener('click', function(e) {
     var del = e.target.closest('[data-exp-del]');
@@ -2273,6 +2257,13 @@ document.addEventListener('DOMContentLoaded', function() {
   byId('filter-date').addEventListener('change', function() { playActivitySound('tab'); loadLedger(); });
   byId('filter-from-time').addEventListener('change', function() { playActivitySound('tab'); loadLedger(); });
   byId('filter-to-time').addEventListener('change', function() { playActivitySound('tab'); loadLedger(); });
+  byId('filter-10dec-btn').addEventListener('click', function() {
+    playActivitySound('tab');
+    byId('filter-date').value = '2026-12-10';
+    byId('filter-from-time').value = '';
+    byId('filter-to-time').value = '';
+    loadLedger();
+  });
   byId('reset-date-btn').addEventListener('click', function() {
     playActivitySound('tab');
     byId('filter-date').value = '';
@@ -2313,7 +2304,7 @@ app.get('/', function(req, res) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Cafe POS & Daily Sales Ledger</title>
+  <title>${CAFE_BRAND} — POS & Ledger</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -2338,14 +2329,14 @@ app.get('/', function(req, res) {
     }
     .lock-screen.open { display: flex; }
     .lock-card {
-      width: 100%; max-width: 360px;
+      width: 100%; max-width: 380px;
       background: rgba(22, 32, 50, 0.96);
       border: 1px solid rgba(245, 158, 11, 0.45);
       border-radius: 20px; padding: 26px 22px; text-align: center;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
     .lock-badge { display: inline-block; background: rgba(245,158,11,0.16); color: var(--accent); border: 1px solid rgba(245,158,11,0.35); padding: 4px 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.8px; margin-bottom: 12px; }
-    .lock-title { font-size: 1.45rem; font-weight: 900; color: #fff; margin-bottom: 6px; }
+    .lock-title { font-size: 1.35rem; font-weight: 900; color: #fff; margin-bottom: 6px; line-height: 1.25; }
     .lock-sub { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 18px; }
     .lock-input { text-align: center; font-size: 1.05rem; letter-spacing: 1.5px; padding: 12px; margin-bottom: 10px; }
     .lock-btn { width: 100%; padding: 13px; border-radius: 11px; border: none; background: linear-gradient(135deg, #f59e0b, #ef4444); color: #000; font-size: 1rem; font-weight: 900; cursor: pointer; }
@@ -2359,49 +2350,40 @@ app.get('/', function(req, res) {
     }
     .shake { animation: shake 0.35s ease; }
 
-    /* ₹200 / ₹500 RAINING OPENING */
-    .rain-overlay {
+    /* BANGLA THE LAUNG ELAICHI CAFE ZOOM-OUT OPENING */
+    .brand-overlay {
       position: fixed; inset: 0; z-index: 950;
-      background: radial-gradient(circle at center, rgba(245,158,11,0.22), rgba(5,8,17,0.94));
-      backdrop-filter: blur(6px);
-      display: none; align-items: center; justify-content: center; overflow: hidden;
+      background: radial-gradient(circle at center, rgba(245,158,11,0.24), rgba(5,8,17,0.97));
+      backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; padding: 20px; overflow: hidden;
     }
-    .rain-overlay.open { display: flex; }
-    .note-rain-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-    .rain-note {
-      position: absolute; top: -90px;
-      width: 112px; height: 54px; border-radius: 8px;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 6px 9px; font-weight: 900; color: #0f172a;
-      border: 2px solid rgba(255,255,255,0.65);
-      box-shadow: 0 12px 24px rgba(0,0,0,0.45);
-      animation: noteFall linear forwards;
-    }
-    .note-500 { background: linear-gradient(135deg, #d8b4fe, #9333ea 65%, #f3e8ff); }
-    .note-200 { background: linear-gradient(135deg, #fde047, #eab308 65%, #fef9c3); }
-    .note-corner { font-size: 0.62rem; opacity: 0.8; align-self: flex-start; }
-    .note-val { font-size: 1.15rem; letter-spacing: -0.5px; }
-    .note-emblem { font-size: 1rem; align-self: flex-end; }
-    @keyframes noteFall {
-      0% { transform: translateY(-90px) rotate(0deg) scale(0.85); opacity: 0; }
-      12% { opacity: 1; }
-      100% { transform: translateY(112vh) rotate(var(--rot, 35deg)) scale(1.08); opacity: 0.95; }
-    }
-    .rain-center-card {
-      position: relative; z-index: 2; text-align: center;
-      background: rgba(11, 17, 32, 0.86);
+    .brand-overlay.open { display: flex; }
+    .brand-zoom-card {
+      position: relative; text-align: center; max-width: 520px; width: 100%;
+      background: linear-gradient(160deg, rgba(22,32,50,0.98), rgba(11,17,32,0.98));
       border: 2px solid var(--accent);
-      border-radius: 22px; padding: 26px 28px;
-      box-shadow: 0 0 50px rgba(245, 158, 11, 0.45);
-      animation: popFire 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+      border-radius: 26px; padding: 36px 28px;
+      box-shadow: 0 0 70px rgba(245, 158, 11, 0.35);
+      transform: scale(1.65); opacity: 0;
     }
-    @keyframes popFire {
-      0% { transform: scale(0.65); opacity: 0; }
-      100% { transform: scale(1); opacity: 1; }
+    .brand-zoom-card.zoom-out-run {
+      animation: cafeZoomOutIn 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
-    .rain-headline { font-size: 1.65rem; font-weight: 900; color: var(--accent); text-shadow: 0 0 20px rgba(239,68,68,0.75); }
-    .rain-sub { color: #f8fafc; font-size: 0.92rem; margin: 6px 0 16px; font-weight: 600; }
-    .rain-enter-btn { background: var(--success); color: #000; border: none; padding: 11px 24px; border-radius: 10px; font-weight: 900; font-size: 0.95rem; cursor: pointer; }
+    .brand-zoom-card.zoom-out-exit {
+      animation: cafeZoomOutFade 0.65s ease-in forwards;
+    }
+    @keyframes cafeZoomOutIn {
+      0% { transform: scale(1.85); opacity: 0; filter: blur(6px); }
+      100% { transform: scale(1); opacity: 1; filter: blur(0); }
+    }
+    @keyframes cafeZoomOutFade {
+      0% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.72); opacity: 0; }
+    }
+    .brand-kicker { display: inline-block; font-size: 0.78rem; font-weight: 800; letter-spacing: 1.8px; text-transform: uppercase; color: var(--accent); background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.4); padding: 5px 14px; border-radius: 999px; margin-bottom: 14px; }
+    .brand-hero-title { font-size: 2rem; font-weight: 900; color: #fff; line-height: 1.18; text-shadow: 0 4px 24px rgba(245,158,11,0.45); }
+    .brand-hero-sub { color: #cbd5e1; font-size: 0.96rem; margin: 10px 0 22px; font-weight: 600; }
+    .brand-enter-btn { background: var(--accent); color: #000; border: none; padding: 12px 28px; border-radius: 12px; font-weight: 900; font-size: 0.98rem; cursor: pointer; }
 
     header {
       background: rgba(22, 32, 50, 0.95);
@@ -2418,8 +2400,9 @@ app.get('/', function(req, res) {
       z-index: 50;
     }
     .header-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .brand { font-size: 1.05rem; font-weight: 800; color: var(--accent); letter-spacing: 0.3px; }
+    .brand { font-size: 1rem; font-weight: 800; color: var(--accent); letter-spacing: 0.3px; }
     .opening-pill { background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.35); color: var(--accent); padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+    .db-pill { background: rgba(56,189,248,0.14); border: 1px solid rgba(56,189,248,0.35); color: #7dd3fc; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
     .sound-btn { background: rgba(16,185,129,0.16); border: 1px solid rgba(16,185,129,0.45); color: #6ee7b7; padding: 4px 10px; border-radius: 7px; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
     .sound-btn.muted { background: rgba(148,163,184,0.16); border-color: rgba(148,163,184,0.35); color: #cbd5e1; }
     .lock-mini-btn { background: rgba(239,68,68,0.16); border: 1px solid rgba(239,68,68,0.45); color: #fca5a5; padding: 4px 10px; border-radius: 7px; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
@@ -2541,30 +2524,31 @@ app.get('/', function(req, res) {
   <div class="lock-screen" id="lock-screen">
     <div class="lock-card" id="lock-card">
       <div class="lock-badge">PASSWORD PROTECTED</div>
-      <div class="lock-title">🔥 CAFE POS VAULT 🔥</div>
-      <div class="lock-sub">Opening: ${OPENING_DATE} • Enter password for ₹200 / ₹500 rain</div>
+      <div class="lock-title">${CAFE_BRAND}</div>
+      <div class="lock-sub">Opening: ${OPENING_DATE} • Enter password to unlock</div>
       <form id="lock-form">
         <input type="password" id="lock-password" class="lock-input" placeholder="Enter password" autocomplete="current-password" required />
-        <button type="submit" id="lock-submit-btn" class="lock-btn">Unlock &amp; Rain ₹200/₹500</button>
+        <button type="submit" id="lock-submit-btn" class="lock-btn">Unlock Cafe</button>
         <div class="lock-error" id="lock-error"></div>
       </form>
     </div>
   </div>
 
-  <!-- RAINING ₹200 / ₹500 OPENING OVERLAY -->
-  <div class="rain-overlay" id="rain-opening-overlay">
-    <div class="note-rain-layer" id="note-rain-layer"></div>
-    <div class="rain-center-card">
-      <div class="rain-headline">🔥 ₹200 &amp; ₹500 RAIN 🔥</div>
-      <div class="rain-sub">Vault Unlocked • Fire Billing Mode Active</div>
-      <button type="button" id="rain-enter-btn" class="rain-enter-btn">Enter POS</button>
+  <!-- ZOOM-OUT BRAND OPENING OVERLAY -->
+  <div class="brand-overlay" id="brand-opening-overlay">
+    <div class="brand-zoom-card" id="brand-zoom-card">
+      <div class="brand-kicker">Welcome To</div>
+      <div class="brand-hero-title">${CAFE_BRAND}</div>
+      <div class="brand-hero-sub">POS Billing · Ruq_Kar Credit · Daily Tally · Opened ${OPENING_DATE}</div>
+      <button type="button" id="brand-enter-btn" class="brand-enter-btn">Enter POS</button>
     </div>
   </div>
 
   <header>
     <div class="header-left">
-      <div class="brand">CAFE POS &amp; LEDGER</div>
+      <div class="brand">${CAFE_BRAND}</div>
       <span class="opening-pill" id="opening-badge">Opened: ${OPENING_DATE}</span>
+      <span class="db-pill" id="db-count-badge">DB: Checking...</span>
       <button type="button" id="sound-toggle-btn" class="sound-btn">Sound: ON</button>
       <button type="button" id="lock-app-btn" class="lock-mini-btn">Lock</button>
     </div>
@@ -2606,6 +2590,14 @@ app.get('/', function(req, res) {
           <input type="text" id="rk-customer-phone" placeholder="Phone / Note (optional)" />
           <button type="submit" class="primary-btn">Open / Select Tab</button>
         </form>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+          <span style="font-size:0.84rem;color:var(--text-muted);">Show Tabs:</span>
+          <select id="rk-status-filter" style="width:auto;">
+            <option value="OPEN">Open Credit</option>
+            <option value="SETTLED">Settled</option>
+            <option value="ALL">All Tabs</option>
+          </select>
+        </div>
         <div class="stats-grid" style="margin-bottom:8px;">
           <div class="stat-box"><div class="stat-label">Open Credit Tabs</div><div class="stat-value" id="rk-stat-customers">0</div></div>
           <div class="stat-box"><div class="stat-label">Pending Items</div><div class="stat-value" id="rk-stat-qty">0</div></div>
@@ -2687,6 +2679,7 @@ app.get('/', function(req, res) {
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
           <span style="font-size:0.84rem;color:var(--text-muted);">Filter Date:</span>
           <input type="date" id="exp-filter-date" style="width:auto;" />
+          <button type="button" id="exp-10dec-btn" class="tab-btn" style="background:var(--surface-light);color:var(--accent);">10 Dec 2026</button>
           <button type="button" id="exp-all-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All Dates</button>
         </div>
 
@@ -2721,6 +2714,7 @@ app.get('/', function(req, res) {
             <input type="date" id="filter-date" style="width:auto;" />
             <input type="time" id="filter-from-time" style="width:auto;" />
             <input type="time" id="filter-to-time" style="width:auto;" />
+            <button type="button" id="filter-10dec-btn" class="tab-btn" style="background:var(--surface-light);color:var(--accent);">10 Dec 2026</button>
             <button type="button" id="reset-date-btn" class="tab-btn" style="background:var(--surface-light);color:var(--text);">All</button>
           </div>
           <button type="button" id="export-excel-btn" class="export-btn">Export Excel (.xlsx)</button>
